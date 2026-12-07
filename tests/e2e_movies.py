@@ -85,6 +85,11 @@ def main():
 
             def tmdb(route):
                 url = route.request.url
+                if "/watch/providers" in url:
+                    stream = [{"provider_name": "Netflix", "display_priority": 1}] if "/movie/27205/" in url else []
+                    route.fulfill(json={"results": {"CH": {"flatrate": stream,
+                                                           "rent": [{"provider_name": "Apple TV", "display_priority": 2}]}}})
+                    return
                 if "/search/multi" in url:
                     assert "api_key=test-key" in url, url
                     query = parse_qs(urlparse(url).query)["query"][0]
@@ -169,6 +174,12 @@ def main():
             expect(page.get_by_text("Movie, 2010, 2 h 28 min")).to_be_visible()
             expect(page.locator(".mv-editor").get_by_text("Action, Science Fiction")).to_be_visible()
             expect(page.locator(".mv-ratings")).to_have_text("IMDb 8.8Rotten Tomatoes 87%")
+            where = page.locator(".mv-where")
+            expect(where.get_by_role("heading", name="Where to watch in Switzerland")).to_be_visible()
+            expect(where).to_contain_text("StreamNetflix")
+            expect(where).to_contain_text("RentApple TV")
+            expect(where.get_by_role("link", name="Open on JustWatch")).to_have_attribute(
+                "href", "https://www.justwatch.com/ch/Suche?q=Inception")
             expect(page.get_by_role("link", name="Open on IMDb")).to_have_attribute(
                 "href", "https://www.imdb.com/title/tt1375666/")
             page.get_by_role("button", name="Girlfriend").last.click()
@@ -191,6 +202,7 @@ def main():
             inception = rows.filter(has_text="Inception")
             expect(inception).to_contain_text("Movie, 2010, 2 h 28 min")
             expect(inception.locator(".mv-row__genres")).to_have_text("Action, Science Fiction")
+            expect(inception.locator(".mv-row__where")).to_have_text("On Netflix")
             genre = page.get_by_label("Genre")
             expect(genre.locator("option")).to_have_text(["All genres", "Action (1)", "Science Fiction (1)"])
             genre.select_option("Action")

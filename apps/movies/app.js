@@ -4,7 +4,7 @@
 import { startApp } from '../../core/shell.js';
 import { h, icon, ICONS, mount } from '../../core/dom.js';
 import { debounce, formatDate, todayISO } from '../../core/util.js';
-import { createTmdb, formatRuntime, imdbUrl, posterUrl } from './tmdb.js';
+import { createTmdb, formatRuntime, imdbUrl, justWatchUrl, posterUrl, WATCH_COUNTRIES } from './tmdb.js';
 import { enrich, mapSimkl, mergeImport } from './simkl.js';
 import { findAll, mergeWatchlist, parseList, tagsForNote, toEntry } from './listimport.js';
 import { createOmdb, OmdbKeyError } from './omdb.js';
@@ -251,6 +251,9 @@ function mountApp({ root, store, shell }) {
           h('span', { class: 'mv-row__meta' }, metaLine(title)),
           title.status !== 'watched' && title.status !== 'watching' && title.genres?.length
             ? h('span', { class: 'mv-row__genres' }, genreText(title))
+            : null,
+          title.status === 'watchlist' && streamingFor(title, store)?.stream.length
+            ? h('span', { class: 'mv-row__where' }, `On ${streamingFor(title, store).stream.slice(0, 3).join(', ')}`)
             : null,
           marks.length
             ? h('span', { class: 'mv-tags' }, marks.map((tag) => h('span', { class: 'mv-tag' }, tag.label)))
@@ -510,6 +513,29 @@ function mountApp({ root, store, shell }) {
     } else {
       lookUpRatings();
     }
+    lookUpStreaming();
+
+    // Where to watch: looked up each time a title is opened, so it is current.
+    let streamingState = draft.tmdbId && tmdb.hasKey() ? 'loading' : 'none';
+    function lookUpStreaming() {
+      if (!draft.tmdbId || !tmdb.hasKey()) return;
+      const country = store.setting('watchCountry', 'CH');
+      tmdb
+        .providers(draft.mediaType, draft.tmdbId, country)
+        .then((found) => {
+          const streaming = { country, ...found, checkedOn: todayISO() };
+          draft.streaming = streaming;
+          streamingState = 'done';
+          if (!isNew && store.get(TITLES, title.id)) store.put(TITLES, { id: title.id, streaming });
+        })
+        .catch(() => {
+          streamingState = 'failed';
+        })
+        .finally(() => {
+          const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? '');
+          if (panel.dialog.isConnected && !typing) draw();
+        });
+    }
 
     // IMDb and Rotten Tomatoes ratings, when there is an IMDb id and none are stored yet.
     function lookUpRatings() {
@@ -611,6 +637,8 @@ function mountApp({ root, store, shell }) {
               ),
             ),
 
+        whereToWatch(),
+
         choice(
           statuses.map((s) => [s, STATUS_LABEL[s]]),
           draft.status,
@@ -690,6 +718,47 @@ function mountApp({ root, store, shell }) {
             );
             return chip;
           }),
+        ),
+      );
+    }
+
+    function whereToWatch() {
+      const country = store.setting('watchCountry', 'CH');
+      const countryName = WATCH_COUNTRIES.find(([code]) => code === country)?.[1] ?? country;
+      const s = draft.streaming?.country === country ? draft.streaming : null;
+      const line = (label, names) =>
+        names?.length ? h('p', null, h('span', { class: 'mv-where__label' }, label), names.join(', ')) : null;
+      let body;
+      if (s && (s.stream.length || s.rent.length || s.buy.length)) {
+        body = [line('Stream', s.stream), line('Rent', s.rent), line('Buy', s.buy)];
+      } else if (s) {
+        body = h('p', { class: 'pa-muted' }, `Not available to stream, rent or buy in ${countryName} right now.`);
+      } else if (streamingState === 'loading') {
+        body = h('p', { class: 'pa-muted' }, 'Looking up where to watch');
+      } else if (streamingState === 'failed') {
+        body = h('p', { class: 'pa-muted' }, 'Could not look up where to watch.');
+      } else {
+        body = null;
+      }
+      return h(
+        'section',
+        { class: 'mv-where' },
+        h('h3', { class: 'mv-where__title' }, `Where to watch in ${countryName}`),
+        body,
+        h(
+          'div',
+          { class: 'mv-where__foot' },
+          h(
+            'a',
+            {
+              href: justWatchUrl(draft, country),
+              target: '_blank',
+              rel: 'noopener noreferrer',
+              onclick: (event) => (event.currentTarget.href = justWatchUrl(draft, country)),
+            },
+            'Open on JustWatch',
+          ),
+          s ? h('span', { class: 'pa-muted' }, 'Data from JustWatch') : null,
         ),
       );
     }
@@ -807,6 +876,13 @@ function settingsSection({ store, shell, close }) {
     placeholder: 'Paste your key',
     value: store.setting('omdbKey', ''),
   });
+  const country = h(
+    'select',
+    { class: 'pa-input', id: 'mv-watch-country' },
+    WATCH_COUNTRIES.map(([code, name]) =>
+      h('option', { value: code, selected: store.setting('watchCountry', 'CH') === code }, name),
+    ),
+  );
   const language = h(
     'select',
     { class: 'pa-input', id: 'mv-tmdb-language' },
@@ -1024,6 +1100,7 @@ function settingsSection({ store, shell, close }) {
     ),
     h('div', { class: 'pa-field' }, h('label', { for: 'mv-tmdb-key' }, 'TMDB key'), key),
     h('div', { class: 'pa-field' }, h('label', { for: 'mv-tmdb-language' }, 'Language for titles'), language),
+    h('div', { class: 'pa-field' }, h('label', { for: 'mv-watch-country' }, 'Country for "where to watch"'), country),
     h(
       'div',
       { class: 'pa-field' },
@@ -1044,6 +1121,7 @@ function settingsSection({ store, shell, close }) {
             store.setSetting('omdbKey', omdbKey.value.trim() || null);
             const languageChanged = store.setting('tmdbLanguage', 'en-US') !== language.value;
             store.setSetting('tmdbLanguage', language.value);
+            store.setSetting('watchCountry', country.value);
             close();
             shell.toast('Search settings saved');
             fillMissingDetails(store, shell, { refetchAll: languageChanged });
@@ -1360,6 +1438,12 @@ function ratingsLine(title) {
   return h('p', { class: 'mv-ratings' }, parts);
 }
 
+/** Stored "where to watch" for the chosen country, or null. */
+function streamingFor(title, store) {
+  const s = title.streaming;
+  return s && s.country === store.setting('watchCountry', 'CH') ? s : null;
+}
+
 function omdbFor(store) {
   return createOmdb({ getKey: () => store.setting('omdbKey', '') });
 }
@@ -1370,6 +1454,7 @@ function genreText(title) {
 }
 
 const RATINGS_MAX_AGE_DAYS = 30;
+const STREAMING_MAX_AGE_DAYS = 7;
 
 /** Run a lookup for each item, three at a time. Stops early when `stop()` says so. */
 async function eachLimited(items, fn, stop = () => false) {
@@ -1390,6 +1475,7 @@ async function eachLimited(items, fn, stop = () => false) {
  *    genres again after the title language changed.
  * 2. OMDb: IMDb and Rotten Tomatoes ratings for titles with an IMDb id,
  *    refreshed once they are a month old.
+ * 3. TMDB/JustWatch: where watchlist titles can be watched, weekly.
  */
 let fillingDetails = false;
 async function fillMissingDetails(store, shell, { refetchAll = false } = {}) {
@@ -1450,6 +1536,30 @@ async function fillMissingDetails(store, shell, { refetchAll = false } = {}) {
       write(updates);
       if (keyProblem) shell.toast(keyProblem, { ms: 8000 });
       else if (updates.size >= 5) shell.toast(`Ratings added to ${updates.size} titles`);
+    }
+
+    // 3. Where watchlist titles can be watched, refreshed weekly (it changes often).
+    if (tmdb.hasKey()) {
+      const country = store.setting('watchCountry', 'CH');
+      const oldest = new Date(Date.now() - STREAMING_MAX_AGE_DAYS * 86400000).toISOString().slice(0, 10);
+      const todo = store
+        .list(TITLES)
+        .filter(
+          (t) =>
+            t.status === 'watchlist' &&
+            t.tmdbId &&
+            (!t.streaming || t.streaming.country !== country || (t.streaming.checkedOn ?? '') < oldest),
+        );
+      const updates = new Map();
+      await eachLimited(todo, async (title) => {
+        try {
+          const found = await tmdb.providers(title.mediaType, title.tmdbId, country);
+          updates.set(title.id, { streaming: { country, ...found, checkedOn: todayISO() } });
+        } catch {
+          // Try again next time.
+        }
+      });
+      write(updates);
     }
   } finally {
     fillingDetails = false;

@@ -66,6 +66,16 @@ export function createTmdb({ getKey, getLanguage, fetchImpl = (...args) => globa
       };
     },
 
+    /**
+     * Where a title can be watched in one country, from JustWatch's data
+     * on TMDB: { stream, rent, buy } as lists of service names, best known
+     * first. "stream" includes free services.
+     */
+    async providers(mediaType, tmdbId, country, signal) {
+      const data = await call(`/${mediaType === 'tv' ? 'tv' : 'movie'}/${tmdbId}/watch/providers`, {}, signal);
+      return providerLists(data?.results?.[country]);
+    },
+
     /** Find a title by its IMDb id. Returns { tmdbId, mediaType, posterPath } or null. */
     async findByImdb(imdbId, preferred, signal) {
       const data = await call(`/find/${encodeURIComponent(imdbId)}`, { external_source: 'imdb_id' }, signal);
@@ -93,6 +103,34 @@ export function fromResult(r) {
     year: date ? Number(date.slice(0, 4)) : null,
     posterPath: r.poster_path || null,
   };
+}
+
+export function providerLists(entry) {
+  const names = (...groups) => {
+    const seen = new Set();
+    const list = groups
+      .flatMap((g) => entry?.[g] ?? [])
+      .sort((a, b) => (a.display_priority ?? 99) - (b.display_priority ?? 99))
+      .map((p) => String(p.provider_name ?? '').replace(/\s+(?:basic|standard)?\s*with ads$/i, '').trim())
+      .filter(Boolean);
+    return list.filter((n) => !seen.has(n) && seen.add(n));
+  };
+  return { stream: names('flatrate', 'free', 'ads'), rent: names('rent'), buy: names('buy') };
+}
+
+/** Countries for "where to watch", with the word JustWatch uses for its search page there. */
+export const WATCH_COUNTRIES = [
+  ['CH', 'Switzerland', 'ch', 'Suche'],
+  ['DE', 'Germany', 'de', 'Suche'],
+  ['AT', 'Austria', 'at', 'Suche'],
+  ['GB', 'United Kingdom', 'uk', 'search'],
+  ['US', 'United States', 'us', 'search'],
+];
+
+/** A JustWatch search for the title in the chosen country. */
+export function justWatchUrl(title, country = 'CH') {
+  const [, , site, path] = WATCH_COUNTRIES.find(([code]) => code === country) ?? WATCH_COUNTRIES[0];
+  return `https://www.justwatch.com/${site}/${path}?q=${encodeURIComponent(title.title ?? '')}`;
 }
 
 /** The title's page on IMDb, or an IMDb search when the id is not known. */

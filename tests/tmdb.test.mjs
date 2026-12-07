@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createTmdb, formatRuntime, imdbUrl, posterUrl } from '../apps/movies/tmdb.js';
+import { createTmdb, formatRuntime, imdbUrl, justWatchUrl, posterUrl, providerLists } from '../apps/movies/tmdb.js';
 
 function setup(key, respond) {
   const calls = [];
@@ -110,4 +110,34 @@ test('clear messages for a missing key, a rejected key and no connection', async
 test('posterUrl builds an image address or returns null', () => {
   assert.equal(posterUrl('/h.jpg'), 'https://image.tmdb.org/t/p/w185/h.jpg');
   assert.equal(posterUrl(null), null);
+});
+
+test('where to watch: services per country, free ones count as streaming, ad tiers merged', async () => {
+  const body = {
+    results: {
+      CH: {
+        link: 'https://www.themoviedb.org/movie/1/watch?locale=CH',
+        flatrate: [
+          { provider_name: 'Netflix', display_priority: 2 },
+          { provider_name: 'Disney Plus', display_priority: 1 },
+          { provider_name: 'Netflix basic with Ads', display_priority: 5 },
+        ],
+        free: [{ provider_name: 'Play Suisse', display_priority: 9 }],
+        rent: [{ provider_name: 'Apple TV', display_priority: 3 }],
+      },
+    },
+  };
+  const { tmdb, calls } = setup('k', ok(body));
+  assert.deepEqual(await tmdb.providers('movie', 1, 'CH'), {
+    stream: ['Disney Plus', 'Netflix', 'Play Suisse'],
+    rent: ['Apple TV'],
+    buy: [],
+  });
+  assert.equal(calls[0].url.pathname, '/3/movie/1/watch/providers');
+  assert.deepEqual(providerLists(undefined), { stream: [], rent: [], buy: [] });
+});
+
+test('JustWatch search link for the chosen country', () => {
+  assert.equal(justWatchUrl({ title: 'Before Sunset' }), 'https://www.justwatch.com/ch/Suche?q=Before%20Sunset');
+  assert.equal(justWatchUrl({ title: 'Heat' }, 'US'), 'https://www.justwatch.com/us/search?q=Heat');
 });

@@ -260,6 +260,48 @@
   stroke-width: 1;
 }
 
+.mv-row__where {
+  font-size: 0.8125rem;
+  color: var(--ink-2);
+}
+
+.mv-where {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: var(--radius-m);
+  background: var(--surface);
+  font-size: 0.9375rem;
+}
+
+.mv-where__title {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--ink-2);
+}
+
+.mv-where__label {
+  display: inline-block;
+  min-width: 4rem;
+  font-weight: 700;
+}
+
+.mv-where__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-top: 4px;
+  font-size: 0.875rem;
+}
+
+.mv-where__foot a {
+  color: var(--ink);
+  font-weight: 700;
+  text-underline-offset: 3px;
+}
+
 .mv-ratings {
   display: flex;
   flex-wrap: wrap;

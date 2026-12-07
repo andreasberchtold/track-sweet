@@ -131,6 +131,15 @@ title's details show both. Ratings are looked up in the background and
 refreshed once a month. OMDb's free key allows a limited number of
 lookups per day; when the limit is reached, the rest follows the next day.
 
+## Where to watch
+
+A title's details show where it can be streamed, rented or bought in the
+chosen country (menu, next to the title language; Switzerland by
+default), with a link to JustWatch. The data is JustWatch's, provided
+through TMDB. Watchlist titles also show "On Netflix, ..." in the list;
+that is refreshed weekly in the background, and whenever a title is
+opened.
+
 ## Moving over from SIMKL
 
 The movie tracker can import SIMKL's export: Menu, "Import from SIMKL",
