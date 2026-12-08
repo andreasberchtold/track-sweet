@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draw the home-screen icons for an app: a dark board with a row of bulbs.
 
-Usage:  python3 scripts/make-icons.py apps/movies [board-colour] [bulb-colour] [bulbs|bars]
+Usage:  python3 scripts/make-icons.py apps/movies [board-colour] [bulb-colour] [bulbs|bars|tiles]
 Needs:  Pillow (pip install pillow). Only needed when you want new icons;
         the generated PNG files are committed to the repository.
 """
@@ -32,6 +32,30 @@ def draw_bars(size: int, board: str, colour: str, maskable: bool) -> Image.Image
         cx = left + span * (i + 0.5) / 3
         y0 = bottom - (bottom - top) * f
         d.rounded_rectangle([cx - w / 2, y0, cx + w / 2, bottom], radius=int(w * 0.28), fill=colour)
+    return img.resize((size, size), Image.LANCZOS)
+
+
+def draw_tiles(size: int, board: str, colour: str, maskable: bool) -> Image.Image:
+    """Four letter tiles in a square, as in a word game: two marked, two not."""
+    scale = 4
+    s = size * scale
+    img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    if maskable:
+        d.rectangle([0, 0, s, s], fill=board)
+        inset = 0.25
+    else:
+        d.rounded_rectangle([0, 0, s - 1, s - 1], radius=int(s * 0.22), fill=board)
+        inset = 0.17
+    left, top = s * inset, s * inset
+    span = s * (1 - 2 * inset)
+    gap = span * 0.08
+    t = (span - gap) / 2
+    fills = [colour, "#e9b949", "#ffffff33", colour]
+    for i, fill in enumerate(fills):
+        x = left + (i % 2) * (t + gap)
+        y = top + (i // 2) * (t + gap)
+        d.rounded_rectangle([x, y, x + t, y + t], radius=int(t * 0.16), fill=fill)
     return img.resize((size, size), Image.LANCZOS)
 
 
@@ -74,7 +98,7 @@ def main() -> None:
     board = sys.argv[2] if len(sys.argv) > 2 else "#2a1020"
     bulb = sys.argv[3] if len(sys.argv) > 3 else "#f4c21f"
     style = sys.argv[4] if len(sys.argv) > 4 else "bulbs"
-    paint = draw_bars if style == "bars" else draw
+    paint = {"bars": draw_bars, "tiles": draw_tiles}.get(style, draw)
     out.mkdir(parents=True, exist_ok=True)
     paint(192, board, bulb, False).save(out / "icon-192.png")
     paint(512, board, bulb, False).save(out / "icon-512.png")

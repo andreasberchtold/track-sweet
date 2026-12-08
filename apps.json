@@ -10,5 +10,9 @@
   {
     "id": "jobs",
     "name": "Jobs"
+  },
+  {
+    "id": "games",
+    "name": "Games"
   }
 ]

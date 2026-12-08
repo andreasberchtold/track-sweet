@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Browser check of the Games app (Daily Word) in demo mode.
+
+Usage:  python3 tests/e2e_games.py [folder-for-screenshots]
+Needs:  Node.js, Python with Playwright, and Chrome.
+
+The clock is fixed to a known day, and the answer for that day is read from
+the same word list the app uses.
+"""
+import json
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parent.parent
+PORT = 8803
+BASE = f"http://localhost:{PORT}/apps/games/"
+SHOTS = Path(sys.argv[1]) if len(sys.argv) > 1 else None
+DAY = "2026-12-10"
+
+
+def shot(page, name, full=False):
+    if SHOTS:
+        SHOTS.mkdir(parents=True, exist_ok=True)
+        page.screenshot(path=str(SHOTS / f"{name}.png"), full_page=full)
+
+
+def puzzle(day):
+    script = (
+        "import('./apps/games/daily-word/logic.js').then(async (m) => {"
+        "const w = await import('./apps/games/daily-word/words.js');"
+        f"const p = m.puzzleFor('{day}');"
+        "const others = w.ANSWERS.filter((x) => x !== p.answer && [...x].every((c) => !p.answer.includes(c))).slice(0, 6);"
+        "console.log(JSON.stringify({ ...p, others }));})"
+    )
+    out = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, text=True, check=True)
+    return json.loads(out.stdout)
+
+
+def type_word(page, word):
+    expect(page.locator(".dw-board")).to_have_attribute("aria-busy", "false")  # previous reveal done
+    for letter in word:
+        page.keyboard.press(letter)
+    page.keyboard.press("Enter")
+
+
+def play_of(page, day, guesses=None):
+    """The stored play of a day; waits until it has that many guesses (saving is debounced)."""
+    for _ in range(40):
+        doc = json.loads(page.evaluate("localStorage.getItem('pa:demo:games')") or "null")
+        plays = doc["content"]["collections"]["plays"] if doc else []
+        play = next((p for p in plays if p["id"] == f"daily-word-{day}"), None)
+        if play and (guesses is None or len(play["guesses"]) == guesses):
+            return play
+        page.wait_for_timeout(100)
+    raise AssertionError(f"play of {day} with {guesses} guesses not saved: {play}")
+
+
+def main():
+    today = puzzle(DAY)
+    tomorrow = puzzle("2026-12-11")
+    server = subprocess.Popen(["node", str(ROOT / "scripts" / "serve.mjs"), str(PORT)], stdout=subprocess.DEVNULL)
+    time.sleep(0.8)
+    errors = []
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(channel="chrome")
+            demo_config = "export default { googleClientId: '', driveFolder: 'Personal Apps' };"
+            context = browser.new_context(viewport={"width": 412, "height": 915}, device_scale_factor=2, reduced_motion="reduce")
+            context.route("**/site.config.js", lambda r: r.fulfill(content_type="text/javascript", body=demo_config))
+            page = context.new_page()
+            page.clock.set_fixed_time(datetime.fromisoformat(f"{DAY}T10:00:00"))
+            page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+            page.on("pageerror", lambda e: errors.append(str(e)))
+
+            # 1. Start screen lists the game with today's puzzle.
+            page.goto(BASE)
+            card = page.get_by_role("link", name="Daily Word")
+            expect(card).to_contain_text("#3: not played yet")
+            shot(page, "1-hub")
+
+            # 2. Open it; the URL changes so the phone's back button works.
+            card.click()
+            expect(page).to_have_url(BASE + "#daily-word")
+            expect(page.get_by_text("Puzzle #3")).to_be_visible()
+            tiles = page.locator(".dw-tile")
+            expect(tiles).to_have_count(30)
+
+            # 3. Too short, and not a word: refused, nothing saved.
+            type_word(page, "abc")
+            expect(page.locator(".pa-toast")).to_contain_text("Not enough letters")
+            for _ in range(3):
+                page.keyboard.press("Backspace")
+            type_word(page, "qzxjv")
+            expect(page.locator(".pa-toast").last).to_contain_text("Not in the word list")
+            expect(page.locator(".dw-tile.is-absent")).to_have_count(0)
+            for _ in range(5):
+                page.keyboard.press("Backspace")
+
+            # 4. A wrong guess with the on-screen keyboard: all letters absent, keys greyed.
+            wrong = today["others"][0]
+            for letter in wrong:
+                page.get_by_role("button", name=letter.upper(), exact=True).click()
+            page.get_by_role("button", name="Enter").click()
+            expect(page.locator(".dw-row").nth(0).locator(".dw-tile.is-absent")).to_have_count(5)
+            expect(page.get_by_role("button", name=wrong[0].upper(), exact=True)).to_have_class("dw-key is-absent")
+            shot(page, "2-playing")
+
+            # 5. Resume after a reload (the guess was saved).
+            play_of(page, DAY, 1)
+            page.reload()
+            expect(page.get_by_text("Puzzle #3")).to_be_visible()
+            expect(page.locator(".dw-row").nth(0)).to_contain_text(wrong.upper())
+            assert play_of(page, DAY)["guesses"] == [wrong]
+
+            # 6. Solve it: result, statistics, no keyboard.
+            type_word(page, today["answer"])
+            expect(page.locator(".dw-row").nth(1).locator(".dw-tile.is-correct")).to_have_count(5)
+            expect(page.locator(".dw-result__title")).to_have_text("Brilliant! Solved in 2.")
+            expect(page.locator(".dw-stat").nth(0)).to_contain_text("1")
+            expect(page.locator(".dw-stat").nth(1)).to_contain_text("100%")
+            expect(page.locator(".dw-key")).to_have_count(0)
+            expect(page.get_by_text("Next word in 14 h 0 min")).to_be_visible()
+            shot(page, "3-won", full=True)
+            play = play_of(page, DAY, 2)
+            assert play["status"] == "won" and play["guesses"] == [wrong, today["answer"]], play
+
+            # 7. Typing after the end does nothing; back to the start screen.
+            type_word(page, wrong)
+            page.wait_for_timeout(600)
+            assert play_of(page, DAY)["guesses"] == [wrong, today["answer"]]
+            page.get_by_role("link", name="All games").click()
+            expect(page).to_have_url(BASE)
+            expect(page.get_by_role("link", name="Daily Word")).to_contain_text("#3: solved in 2")
+
+            # 8. Next day: a new word. Lose it; the answer is shown and the streak ends.
+            page.clock.set_fixed_time(datetime.fromisoformat("2026-12-11T21:30:00"))
+            page.goto(BASE + "#daily-word")
+            expect(page.get_by_text("Puzzle #4")).to_be_visible()
+            for i, word in enumerate(tomorrow["others"][:6]):
+                type_word(page, word)
+                expect(page.locator(".dw-row").nth(i).locator(".dw-tile.is-absent")).to_have_count(5)
+            expect(page.locator(".dw-result__title")).to_have_text(f"The word was {tomorrow['answer'].upper()}.")
+            expect(page.locator(".dw-stat").nth(0)).to_contain_text("2")
+            expect(page.locator(".dw-stat").nth(1)).to_contain_text("50%")
+            expect(page.locator(".dw-stat").nth(2)).to_contain_text("0")
+            shot(page, "4-lost", full=True)
+
+            # 9. Back from a game opened directly goes to the start screen, not off the app.
+            page.get_by_role("link", name="All games").click()
+            expect(page).to_have_url(BASE)
+            expect(page.get_by_role("link", name="Daily Word")).to_contain_text("#4: not solved today")
+
+            # 10. Settings: QWERTY layout and orange/blue tiles.
+            page.get_by_role("button", name="Menu").click()
+            page.get_by_role("button", name="QWERTY", exact=True).click()
+            page.get_by_role("button", name="Menu").click()
+            expect(page.get_by_role("button", name="QWERTY", exact=True)).to_have_attribute("aria-pressed", "true")
+            page.get_by_role("button", name="Orange and blue").click()
+            page.clock.set_fixed_time(datetime.fromisoformat("2026-12-12T08:00:00"))
+            page.goto(BASE + "#daily-word")
+            expect(page.locator(".dw-keyrow").first).to_contain_text("QWERTY")
+            expect(page.locator("body")).to_have_class("dw-contrast")
+            shot(page, "5-qwerty")
+
+            # 11. Phone with a short screen: board and keyboard fit without scrolling
+            # (measured without the demo-mode notice, which the real app does not show).
+            page.evaluate("document.querySelectorAll('.pa-notice').forEach((n) => n.remove())")
+            page.set_viewport_size({"width": 360, "height": 640})
+            page.wait_for_timeout(200)
+            bottom = page.evaluate("document.querySelector('.dw-keys').getBoundingClientRect().bottom")
+            assert bottom <= 640, f"keyboard ends at {bottom}px on a 640px screen"
+            shot(page, "6-small")
+            page.set_viewport_size({"width": 412, "height": 915})
+
+            # 12. Dark mode look.
+            page.emulate_media(color_scheme="dark")
+            page.evaluate("localStorage.removeItem('pa:demo:games')")
+            page.goto(BASE + "#daily-word")
+            type_word(page, today["others"][1])
+            shot(page, "7-dark")
+
+            context.close()
+            browser.close()
+        assert not errors, errors
+        print("Games e2e: all checks passed")
+    finally:
+        server.terminate()
+
+
+if __name__ == "__main__":
+    main()

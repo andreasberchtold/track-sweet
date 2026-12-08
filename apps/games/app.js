@@ -1,0 +1,157 @@
+// Games: a home for small games. The start screen lists the games; each
+// game is its own module under apps/games/<id>/, loaded only when it is
+// opened (so a big game later costs nothing until it is played).
+//
+// A game module exports:
+//   mount({ root, store, shell, today }) -> optional cleanup function
+//   summary({ store, today }) -> one line for its card ("Not played yet")
+// Its data goes in the "plays" collection, tagged with the game's id.
+
+import { startApp } from '../../core/shell.js';
+import { h, mount } from '../../core/dom.js';
+import { todayISO } from '../../core/util.js';
+
+const GAMES = [
+  {
+    id: 'daily-word',
+    name: 'Daily Word',
+    blurb: 'Guess the five-letter word of the day in six tries.',
+    load: () => import('./daily-word/game.js'),
+  },
+];
+
+startApp({
+  id: 'games',
+  name: 'Games',
+  schemaVersion: 1,
+  collections: ['plays'],
+  mount: mountApp,
+  settings,
+});
+
+function mountApp({ root, store, shell }) {
+  let cleanup = null;
+  let seen = -1;
+  let shownDay = '';
+  let fromHub = false; // the game was opened from the start screen, so Back can go back
+  let previousHash = location.hash;
+  const loaded = new Map();
+
+  window.addEventListener('hashchange', () => {
+    fromHub = previousHash.length <= 1 && location.hash.length > 1;
+    previousHash = location.hash;
+    show();
+    window.scrollTo(0, 0);
+  });
+  store.subscribe(() => {
+    if (location.hash.length <= 1 && store.changes !== seen) show();
+  });
+  window.addEventListener('games:redraw', () => show()); // after a setting changed
+  // Left open overnight: show the new day's puzzle when the app comes back.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && todayISO() !== shownDay) show();
+  });
+  show();
+
+  async function show() {
+    seen = store.changes;
+    shownDay = todayISO();
+    cleanup?.();
+    cleanup = null;
+    const id = location.hash.slice(1);
+    const game = GAMES.find((g) => g.id === id);
+    document.body.dataset.game = game ? game.id : '';
+    if (!game) {
+      mount(root, hub());
+      return;
+    }
+    const module = await moduleOf(game);
+    if (location.hash.slice(1) !== game.id) return; // left again while loading
+    const area = h('div', { class: 'gm-game' });
+    mount(
+      root,
+      h(
+        'div',
+        { class: 'gm-gamebar' },
+        h('a', { class: 'gm-back', href: '#', onclick: back }, '‹ All games'),
+        h('h2', { class: 'gm-gamebar__title' }, game.name),
+      ),
+      area,
+    );
+    cleanup = module.mount({ root: area, store, shell, today: todayISO() }) ?? null;
+  }
+
+  function back(event) {
+    event.preventDefault();
+    if (fromHub) {
+      history.back();
+    } else {
+      // Opened straight into the game (bookmark, reload): replace, don't stack.
+      history.replaceState(null, '', location.pathname + location.search);
+      previousHash = '';
+      show();
+    }
+  }
+
+  async function moduleOf(game) {
+    if (!loaded.has(game.id)) loaded.set(game.id, await game.load());
+    return loaded.get(game.id);
+  }
+
+  function hub() {
+    const list = h('ul', { class: 'gm-list' });
+    for (const game of GAMES) {
+      const status = h('span', { class: 'gm-card__status' });
+      list.append(
+        h(
+          'li',
+          null,
+          h(
+            'a',
+            { class: 'gm-card', href: `#${game.id}` },
+            h('span', { class: 'gm-card__name' }, game.name),
+            h('span', { class: 'gm-card__blurb' }, game.blurb),
+            status,
+          ),
+        ),
+      );
+      moduleOf(game).then((m) => (status.textContent = m.summary?.({ store, today: todayISO() }) ?? ''));
+    }
+    return list;
+  }
+}
+
+function settings({ store, shell, close }) {
+  const layout = store.setting('keyboard', 'qwertz');
+  const contrast = store.setting('contrast', false);
+  const pick = (name, value, current, label) =>
+    h(
+      'button',
+      {
+        class: 'pa-seg__option',
+        type: 'button',
+        'aria-pressed': String(current === value),
+        onclick: () => {
+          store.setSetting(name, value);
+          close();
+          shell.toast('Saved', { key: 'settings' });
+          window.dispatchEvent(new Event('games:redraw'));
+        },
+      },
+      label,
+    );
+  return h(
+    'div',
+    { class: 'pa-form' },
+    h('h3', null, 'Keyboard'),
+    h('div', { class: 'pa-seg', role: 'group', 'aria-label': 'Keyboard layout' }, pick('keyboard', 'qwertz', layout, 'QWERTZ'), pick('keyboard', 'qwerty', layout, 'QWERTY')),
+    h('h3', null, 'Colours'),
+    h(
+      'div',
+      { class: 'pa-seg', role: 'group', 'aria-label': 'Tile colours' },
+      pick('contrast', false, contrast, 'Green and yellow'),
+      pick('contrast', true, contrast, 'Orange and blue'),
+    ),
+    h('p', { class: 'pa-muted' }, 'Orange and blue are easier to tell apart with colour blindness.'),
+  );
+}

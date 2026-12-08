@@ -29,12 +29,15 @@ apps/
   movies/              Movies & Series tracker (TMDB search, ratings)
   habits/              Habits: sets, weekly goals, progress (pull-ups first)
   jobs/                Jobs: collect postings, judge them, track applications
+  games/               Games: a start screen for small games
+    daily-word/          a five-letter word to guess every day
   _template/           starting point for a new app
 scripts/
   serve.mjs            local web server for trying things out
   new-app.mjs          creates a new app from the template
   simkl-export.mjs     downloads my SIMKL lists for the import
   make-icons.py        draws home-screen icons (optional, needs Pillow)
+  daily-word-lists.py  builds the Daily Word list of allowed guesses
 helpers/
   jobs-import/         daily job import for the Jobs app (Google Apps Script)
 tests/                 automated checks (see "Testing")
@@ -260,6 +263,37 @@ What it borrows from behaviour research:
 - **Rewards.** A celebration when the goal is reached, personal best sets,
   milestones (50, 100, 250, ... in total) and the week streak.
 
+## Games
+
+A start screen for small games. Each game is its own folder under
+`apps/games/` and is only loaded when it is opened, so a big game later
+does not slow down the others. Results are saved in `games.json` on Drive
+(collection `plays`), so a game started on the phone can be finished on
+the PC.
+
+**Daily Word.** One five-letter word per day, the same on every device,
+changing at midnight local time. Six guesses; green is the right letter in
+the right place, yellow is in the word but elsewhere, grey is not in the
+word (a letter guessed twice is marked only as often as the word has it).
+After the game: statistics, streak, guess distribution and "Share result"
+(squares only, no letters). The menu has QWERTZ/QWERTY and orange/blue
+tiles for colour blindness. The phone's back button returns to the start
+screen.
+
+The words: `words.js` holds 789 everyday words as answers (shuffled, a
+little over two years before they repeat) and about 6,500 words that are
+accepted as guesses. The guess list comes from the en_US Hunspell
+dictionary (SCOWL, see `LICENSE-words.txt`) via
+`scripts/daily-word-lists.py`. To add an answer, add it to `ANSWERS`;
+appending keeps the earlier days unchanged.
+
+To add a game: create `apps/games/<id>/game.js` exporting
+`mount({ root, store, shell, today })` (may return a clean-up function) and
+`summary({ store, today })` (the line on its card), then add it to `GAMES`
+in `apps/games/app.js`. Bigger libraries (for example three.js for 3D) are
+copied into the game's folder as an ES module file, since there is no build
+step.
+
 ## Jobs
 
 Collect job postings, judge them, and track the applications that follow.
@@ -316,10 +350,11 @@ reloads the app with fresh files. A copy served straight from the folder
 ## Testing
 
 ```
-npm test                          core, Drive backend, sign-in, versions, TMDB, SIMKL import, habits, jobs, jobs import helper (Node only)
+npm test                          core, Drive backend, sign-in, versions, TMDB, SIMKL import, habits, jobs, jobs import helper, Daily Word (Node only)
 python3 tests/e2e_movies.py       movie tracker in Chrome, demo mode
 python3 tests/e2e_habits.py       habit tracker in Chrome, demo mode
 python3 tests/e2e_jobs.py         jobs app in Chrome, demo mode
+python3 tests/e2e_games.py        games / Daily Word in Chrome, demo mode, fixed date
 python3 tests/e2e_drive_flow.py   sign-in and Drive flow in Chrome
 ```
 

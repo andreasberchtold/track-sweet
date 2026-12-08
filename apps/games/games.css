@@ -1,0 +1,423 @@
+/* Games. Dusk-violet arcade palette; the loud element is the letter board.
+   Tile colours: green/yellow by default, orange/blue as the colour-blind
+   friendly choice (setting "Colours"). */
+
+:root {
+  --bg: #f2f0fa;
+  --surface: #ffffff;
+  --surface-2: #e4e0f3;
+  --line: #d6d0ea;
+  --ink: #1b1630;
+  --ink-2: #5d5677;
+  --accent: #4a2fc4;
+  --accent-ink: #ffffff;
+
+  --dw-correct: #2e8f5b;
+  --dw-present: #c99512;
+  --dw-absent: #78728f;
+  --dw-mark-ink: #ffffff;
+  --dw-empty-line: #cfc8e6;
+  --dw-filled-line: #8a82a8;
+  --dw-key: #ddd8ef;
+  --dw-key-ink: #1b1630;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14111f;
+    --surface: #1d1830;
+    --surface-2: #29223f;
+    --line: #362d52;
+    --raised: #4b3f73;
+    --ink: #ece9f7;
+    --ink-2: #a49dbf;
+    --accent: #b3a4ff;
+    --accent-ink: #1a1040;
+
+    --dw-correct: #3a9d68;
+    --dw-present: #c4961c;
+    --dw-absent: #2c2642;
+    --dw-empty-line: #3a3256;
+    --dw-filled-line: #6f6694;
+    --dw-key: #574c7e;
+    --dw-key-ink: #ece9f7;
+  }
+}
+
+body.dw-contrast {
+  --dw-correct: #e0711a;
+  --dw-present: #3b88d4;
+}
+
+/* In a game, messages show at the top so they never cover the keyboard. */
+body[data-game]:not([data-game='']) .pa-toasts {
+  top: calc(64px + env(safe-area-inset-top));
+  bottom: auto;
+}
+
+/* ---- start screen ---------------------------------------------------------- */
+
+.gm-list {
+  display: grid;
+  gap: 12px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gm-card {
+  display: grid;
+  gap: 4px;
+  padding: 18px 18px 16px 84px;
+  border-radius: var(--radius-l);
+  background: var(--surface);
+  color: inherit;
+  text-decoration: none;
+  position: relative;
+  border: 1.5px solid var(--line);
+}
+
+.gm-card:hover {
+  border-color: var(--accent);
+}
+
+/* A little 2 x 2 board as the game's picture. */
+.gm-card::before {
+  content: '';
+  position: absolute;
+  left: 18px;
+  top: 18px;
+  width: 48px;
+  height: 48px;
+  border-radius: 6px;
+  background:
+    linear-gradient(var(--dw-correct), var(--dw-correct)) 0 0 / 22px 22px no-repeat,
+    linear-gradient(var(--dw-present), var(--dw-present)) 26px 0 / 22px 22px no-repeat,
+    linear-gradient(var(--dw-absent), var(--dw-absent)) 0 26px / 22px 22px no-repeat,
+    linear-gradient(var(--dw-correct), var(--dw-correct)) 26px 26px / 22px 22px no-repeat;
+}
+
+.gm-card__name {
+  font: 700 1.35rem/1.1 var(--font-display);
+}
+
+.gm-card__blurb {
+  color: var(--ink-2);
+}
+
+.gm-card__status {
+  margin-top: 6px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.gm-card__status:empty {
+  display: none;
+}
+
+/* ---- inside a game --------------------------------------------------------- */
+
+.gm-gamebar {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: -4px 0 6px;
+}
+
+.gm-back {
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: none;
+  padding: 6px 0;
+}
+
+.gm-gamebar__title {
+  font: 700 1.1rem/1 var(--font-display);
+  color: var(--ink-2);
+}
+
+.gm-game {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+/* ---- Daily Word ------------------------------------------------------------ */
+
+.dw-number {
+  align-self: stretch;
+  text-align: center;
+  color: var(--ink-2);
+  font-size: 0.9rem;
+  margin-bottom: 8px;
+}
+
+.dw-board {
+  /* Fits the phone: the board shrinks before the keyboard does. */
+  --tile: min(60px, calc((100vw - 2 * var(--gutter) - 4 * 6px) / 5), calc((100dvh - 400px) / 6));
+  display: grid;
+  gap: 6px;
+}
+
+.dw-row {
+  display: grid;
+  grid-template-columns: repeat(5, var(--tile));
+  gap: 6px;
+}
+
+.dw-tile {
+  width: var(--tile);
+  height: var(--tile);
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--dw-empty-line);
+  border-radius: 8px;
+  font: 700 calc(var(--tile) * 0.55) / 1 var(--font-display);
+  text-transform: uppercase;
+  user-select: none;
+}
+
+.dw-tile.is-filled {
+  border-color: var(--dw-filled-line);
+  animation: dw-pop 0.1s ease-out;
+}
+
+.dw-tile.is-correct,
+.dw-tile.is-present,
+.dw-tile.is-absent {
+  border-color: transparent;
+  color: var(--dw-mark-ink);
+  animation: none;
+}
+
+.dw-tile.is-correct {
+  background: var(--dw-correct);
+}
+
+.dw-tile.is-present {
+  background: var(--dw-present);
+}
+
+.dw-tile.is-absent {
+  background: var(--dw-absent);
+}
+
+/* The colour shows half way through the flip. */
+.dw-tile.is-revealing {
+  animation: dw-flip 0.5s ease-in-out both;
+  animation-delay: calc(var(--i) * 0.3s);
+}
+
+@keyframes dw-flip {
+  0% {
+    transform: rotateX(0);
+    background: transparent;
+    border-color: var(--dw-filled-line);
+    color: var(--ink);
+  }
+  49% {
+    transform: rotateX(90deg);
+    background: transparent;
+    border-color: var(--dw-filled-line);
+    color: var(--ink);
+  }
+  51% {
+    transform: rotateX(90deg);
+  }
+  100% {
+    transform: rotateX(0);
+  }
+}
+
+@keyframes dw-pop {
+  50% {
+    transform: scale(1.08);
+  }
+}
+
+.dw-row.is-shaking {
+  animation: dw-shake 0.4s;
+}
+
+@keyframes dw-shake {
+  20%,
+  60% {
+    transform: translateX(-6px);
+  }
+  40%,
+  80% {
+    transform: translateX(6px);
+  }
+}
+
+.dw-row.is-won .dw-tile {
+  animation: dw-jump 0.5s ease-out both;
+  animation-delay: calc(var(--n) * 0.1s);
+}
+
+@keyframes dw-jump {
+  40% {
+    transform: translateY(-14px);
+  }
+  70% {
+    transform: translateY(2px);
+  }
+}
+
+/* ---- keyboard ---- */
+
+.dw-keys {
+  display: grid;
+  gap: 8px;
+  width: min(100%, 500px);
+  margin-top: 18px;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.dw-keys:empty {
+  display: none;
+}
+
+.dw-keyrow {
+  display: flex;
+  gap: 5px;
+  justify-content: center;
+}
+
+.dw-key {
+  flex: 1 1 0;
+  max-width: 46px;
+  height: min(56px, 8.5dvh);
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: var(--dw-key);
+  color: var(--dw-key-ink);
+  font: 700 1.05rem/1 var(--font-body);
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.dw-key:active {
+  filter: brightness(0.9);
+}
+
+.dw-key--wide {
+  flex-grow: 1.6;
+  max-width: 72px;
+  font-size: 0.85rem;
+}
+
+.dw-key.is-correct,
+.dw-key.is-present,
+.dw-key.is-absent {
+  color: var(--dw-mark-ink);
+}
+
+.dw-key.is-correct {
+  background: var(--dw-correct);
+}
+
+.dw-key.is-present {
+  background: var(--dw-present);
+}
+
+.dw-key.is-absent {
+  background: var(--dw-absent);
+}
+
+/* ---- after the game ---- */
+
+.dw-after {
+  width: min(100%, 420px);
+}
+
+.dw-result {
+  display: grid;
+  gap: 18px;
+  margin-top: 22px;
+  padding: 18px;
+  border-radius: var(--radius-l);
+  background: var(--surface);
+  animation: dw-rise 0.35s ease-out both;
+}
+
+@keyframes dw-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+.dw-result__title {
+  font: 700 1.5rem/1.15 var(--font-display);
+  text-align: center;
+}
+
+.dw-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  text-align: center;
+}
+
+.dw-stat {
+  display: grid;
+}
+
+.dw-stat__value {
+  font: 700 1.8rem/1.1 var(--font-display);
+}
+
+.dw-stat__label {
+  font-size: 0.8rem;
+  color: var(--ink-2);
+}
+
+.dw-dist {
+  display: grid;
+  gap: 4px;
+}
+
+.dw-dist__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dw-dist__n {
+  width: 1ch;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.dw-dist__bar {
+  min-width: 2em;
+  padding: 2px 8px;
+  border-radius: 0 4px 4px 0;
+  background: var(--dw-absent);
+  color: var(--dw-mark-ink);
+  font-weight: 700;
+  font-size: 0.85rem;
+  text-align: right;
+}
+
+.dw-dist__row.is-today .dw-dist__bar {
+  background: var(--dw-correct);
+}
+
+.dw-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dw-tile,
+  .dw-row,
+  .dw-result {
+    animation: none !important;
+  }
+}
