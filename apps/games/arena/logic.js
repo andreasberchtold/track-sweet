@@ -1,88 +1,169 @@
 // Arena: the rules, without any 3D code (so they can be tested in Node).
 //
 // Positions are { x, z } on the ground plane, in world units (about a metre).
-// Times are in seconds.
+// Times are in seconds. The world is a circle: a safe clearing in the middle,
+// then rings of camps that get harder further out.
 
-export const WORLD_RADIUS = 48; // the playable circle
+export const WORLD_RADIUS = 48;
+export const SAFE_RADIUS = 8; // no enemies in the clearing
 export const PLAYER_RADIUS = 0.45;
-export const BOLT_SPEED = 18;
+export const ATTACK_RANGE = 9;
+export const RESPAWN_TIME = 45;
+
+/** A small seeded random generator, so the world is the same every time. */
+export function seeded(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ---- the hero -----------------------------------------------------------------
 
 /** Experience needed to go from `level` to the next one. */
 export function xpToNext(level) {
   return Math.round(10 * level ** 1.5);
 }
 
-/** The hero's numbers at a level. */
+/** The hero's own numbers at a level (the weapon adds its effect on top). */
 export function playerStats(level) {
   const l = level - 1;
   return {
-    maxHp: 100 + 12 * l,
-    damage: Math.round(12 * 1.15 ** l),
-    cooldown: Math.max(0.35, 0.8 - 0.03 * l), // seconds between attacks
-    range: 9,
+    maxHp: 100 + 15 * l,
+    damage: Math.round(12 * 1.12 ** l * 10) / 10,
     speed: 6,
-    regen: 1 + 0.2 * l, // hit points per second
+    regen: 1.5 + 0.25 * l, // hit points per second
+    haste: Math.max(0.7, 1 - 0.015 * l), // multiplies the weapon's time between attacks
   };
 }
 
-/** Kinds of enemies; each appears once the run has lasted `fromTime`. */
+// ---- enemies --------------------------------------------------------------------
+
+/**
+ * aggro: how close you may come before it attacks; leash: how far from home
+ * it follows you before it gives up and walks back.
+ */
 export const ENEMY_KINDS = {
-  slime: { hp: 24, speed: 2.4, damage: 6, xp: 3, radius: 0.6, fromTime: 0 },
-  boar: { hp: 90, speed: 1.9, damage: 14, xp: 12, radius: 0.95, fromTime: 45 },
+  slime: { name: 'Slime', hp: 20, damage: 5, speed: 2.6, radius: 0.6, aggro: 4.5, leash: 14, hitEvery: 1, xp: 3, gold: 2 },
+  boar: { name: 'Boar', hp: 55, damage: 9, speed: 3.4, radius: 0.95, aggro: 6, leash: 16, hitEvery: 1.1, xp: 7, gold: 5 },
+  golem: { name: 'Golem', hp: 150, damage: 15, speed: 1.7, radius: 1.1, aggro: 7, leash: 18, hitEvery: 1.5, xp: 16, gold: 12 },
 };
 
-/** An enemy's numbers when it appears `time` seconds into the run: tougher the longer it lasts. */
-export function enemyStats(kind, time) {
+/** An enemy's numbers at its level. */
+export function enemyStats(kind, level) {
   const base = ENEMY_KINDS[kind];
-  const toughness = 1 + time / 120;
-  return { ...base, kind, hp: Math.round(base.hp * toughness), maxHp: Math.round(base.hp * toughness) };
+  const l = level - 1;
+  const hp = Math.round(base.hp * (1 + 0.32 * l));
+  return { ...base, kind, level, hp, maxHp: hp, damage: Math.round(base.damage * (1 + 0.2 * l)) };
 }
 
-/** How often enemies appear and how many may be around at once. */
-export function spawnRules(time) {
-  return {
-    interval: Math.max(0.5, 1.6 - time * 0.01),
-    maxAlive: Math.min(45, 6 + Math.floor(time / 8)),
-  };
+/** Experience for defeating an enemy; much weaker enemies give little. */
+export function xpReward(kind, enemyLevel, playerLevel) {
+  const full = ENEMY_KINDS[kind].xp * enemyLevel;
+  const below = playerLevel - enemyLevel;
+  if (below >= 6) return Math.max(1, Math.round(full * 0.1));
+  if (below >= 3) return Math.max(1, Math.round(full * 0.4));
+  return full;
 }
 
-/** Which kind appears next: boars are one in five once they are unlocked. */
-export function pickKind(time, rng = Math.random) {
-  const open = Object.entries(ENEMY_KINDS).filter(([, k]) => time >= k.fromTime);
-  if (open.length > 1 && rng() < 0.2) return open[open.length - 1][0];
-  return open[0][0];
+/** Gold for defeating an enemy: a little random, more for higher levels. */
+export function goldReward(kind, level, rng = Math.random) {
+  const base = ENEMY_KINDS[kind].gold * (1 + 0.25 * (level - 1));
+  return Math.max(1, Math.round(base * (0.8 + rng() * 0.4)));
 }
+
+/** How an enemy compares to the hero, for the colour of its level. */
+export function difficulty(enemyLevel, playerLevel) {
+  const d = enemyLevel - playerLevel;
+  if (d <= -3) return 'easy';
+  if (d <= 1) return 'even';
+  if (d <= 3) return 'hard';
+  return 'deadly';
+}
+
+/** The rings of the world, from the clearing outwards. */
+export const ZONES = [
+  { from: SAFE_RADIUS + 2, to: 20, camps: 11, levels: [1, 3], kinds: ['slime'] },
+  { from: 20, to: 33, camps: 10, levels: [4, 7], kinds: ['boar', 'boar', 'slime'] },
+  { from: 33, to: WORLD_RADIUS - 2, camps: 9, levels: [8, 12], kinds: ['golem', 'golem', 'boar'] },
+];
+
+/**
+ * Where the enemies live: groups of 2 to 4 around camp spots, the same every
+ * time (seeded). Returns [{ id, kind, level, x, z, camp }].
+ */
+export function campLayout(obstacles = [], seed = 11) {
+  const rng = seeded(seed);
+  const spots = [];
+  const out = [];
+  ZONES.forEach((zone, zi) => {
+    for (let c = 0; c < zone.camps; c += 1) {
+      let center = null;
+      for (let tries = 0; tries < 30 && !center; tries += 1) {
+        const angle = rng() * Math.PI * 2;
+        const r = zone.from + 1.5 + rng() * (zone.to - zone.from - 3);
+        const p = { x: Math.cos(angle) * r, z: Math.sin(angle) * r };
+        if (spots.every((s) => distance(s, p) > 8)) center = p;
+      }
+      if (!center) continue;
+      spots.push(center);
+      const t = (Math.hypot(center.x, center.z) - zone.from) / (zone.to - zone.from);
+      const level = Math.round(zone.levels[0] + t * (zone.levels[1] - zone.levels[0]));
+      const kind = zone.kinds[Math.floor(rng() * zone.kinds.length)];
+      const size = 2 + Math.floor(rng() * 3);
+      for (let m = 0; m < size; m += 1) {
+        const a = (m / size) * Math.PI * 2 + rng();
+        const p = { x: center.x + Math.cos(a) * 1.8, z: center.z + Math.sin(a) * 1.8 };
+        pushOut(p, ENEMY_KINDS[kind].radius, obstacles);
+        keepInWorld(p, ENEMY_KINDS[kind].radius);
+        out.push({ id: `${zi}-${c}-${m}`, kind, level, x: p.x, z: p.z, camp: `${zi}-${c}` });
+      }
+    }
+  });
+  return out;
+}
+
+// ---- geometry -------------------------------------------------------------------
 
 export function distance(a, b) {
   return Math.hypot(a.x - b.x, a.z - b.z);
 }
 
+const alive = (e) => e.hp > 0;
+
 /** The closest living enemy within range, or null. */
 export function nearestInRange(from, enemies, range) {
-  let best = null;
-  let bestDistance = range;
-  for (const e of enemies) {
-    if (e.hp <= 0) continue;
-    const d = distance(from, e);
-    if (d <= bestDistance) {
-      best = e;
-      bestDistance = d;
-    }
-  }
-  return best;
+  return nearestN(from, enemies, range, 1)[0] ?? null;
 }
 
-/** A point at `min`..`max` from `center`, inside the world. */
-export function spawnPoint(center, rng = Math.random, min = 16, max = 22) {
-  for (let tries = 0; tries < 12; tries += 1) {
-    const angle = rng() * Math.PI * 2;
-    const r = min + rng() * (max - min);
-    const p = { x: center.x + Math.cos(angle) * r, z: center.z + Math.sin(angle) * r };
-    if (Math.hypot(p.x, p.z) <= WORLD_RADIUS - 1) return p;
+/** Up to n living enemies within range, closest first. */
+export function nearestN(from, enemies, range, n) {
+  return enemies
+    .filter((e) => alive(e) && distance(from, e) <= range)
+    .sort((a, b) => distance(from, a) - distance(from, b))
+    .slice(0, n);
+}
+
+/** Living enemies within a radius of a point (for splash damage). */
+export function within(point, enemies, radius) {
+  return enemies.filter((e) => alive(e) && distance(point, e) <= radius + (e.radius ?? 0));
+}
+
+/** A chain from the first target to the nearest not-yet-hit enemy, `jumps` times. */
+export function chainTargets(first, enemies, jumps, range) {
+  const chain = [first];
+  let current = first;
+  for (let i = 0; i < jumps; i += 1) {
+    const next = nearestN(current, enemies.filter((e) => !chain.includes(e)), range, 1)[0];
+    if (!next) break;
+    chain.push(next);
+    current = next;
   }
-  // Near the edge: come from the middle's side instead.
-  const toMiddle = Math.atan2(-center.z, -center.x);
-  return { x: center.x + Math.cos(toMiddle) * min, z: center.z + Math.sin(toMiddle) * min };
+  return chain;
 }
 
 /** Keep a position inside the world circle. */
@@ -111,6 +192,8 @@ export function pushOut(p, radius, obstacles) {
   return p;
 }
 
+// ---- steering -------------------------------------------------------------------
+
 /**
  * Direction from the keyboard: pressed is a Set of KeyboardEvent.code values.
  * Codes are physical keys, so WASD works on QWERTZ and QWERTY alike.
@@ -134,19 +217,11 @@ export function stickDirection(dx, dy, max = 50, deadZone = 0.15) {
   return { x: (dx / length) * strength, z: (dy / length) * strength };
 }
 
-/** "1:05" */
+/** "1:05", or "2:03:09" past an hour. */
 export function formatTime(seconds) {
   const s = Math.floor(seconds);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-}
-
-/** The record after a run: best level, kills and time are kept separately. */
-export function updateBest(best, run) {
-  const b = best ?? { bestLevel: 0, bestKills: 0, bestTime: 0, runs: 0 };
-  return {
-    bestLevel: Math.max(b.bestLevel, run.level),
-    bestKills: Math.max(b.bestKills, run.kills),
-    bestTime: Math.max(b.bestTime, Math.floor(run.time)),
-    runs: b.runs + 1,
-  };
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rest = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${rest}` : `${m}:${rest}`;
 }

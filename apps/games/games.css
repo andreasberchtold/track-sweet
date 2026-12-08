@@ -464,25 +464,57 @@ body[data-game]:not([data-game='']) .pa-toasts {
   }
 }
 
-/* ---- Arena ----------------------------------------------------------------- */
+/* ---- Arena -----------------------------------------------------------------
+   Full screen, with its own look: dark glassy chips and panels over the
+   scene, white text, violet for the hero's magic and gold for gold. */
 
-body[data-game='arena'] {
-  overflow: hidden; /* the game fills the screen; nothing to scroll */
+body.gm-fullscreen {
+  overflow: hidden;
 }
 
-.gm-game:has(.ar-root) {
-  align-items: stretch;
+/* The app's own bar stays behind the game: hidden for screen readers and keys too. */
+body.gm-fullscreen .pa-bar,
+body.gm-fullscreen .pa-notice,
+body.gm-fullscreen .pa-toasts {
+  visibility: hidden;
+}
+
+.gm-game--full {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: block;
+  background: #14111f;
 }
 
 .ar-root {
-  position: relative;
-  border-radius: var(--radius-l);
+  --ar-glass: rgb(20 16 34 / 0.66);
+  --ar-panel: rgb(24 20 40 / 0.95);
+  --ar-line: rgb(255 255 255 / 0.1);
+  --ar-ink: #f2effa;
+  --ar-ink-2: #b9b3cf;
+  --ar-magic: #8f7bff;
+  --ar-gold: #f2c14e;
+  --ar-danger: #ff6b70;
+  position: absolute;
+  inset: 0;
   overflow: hidden;
   background: #a9cbe0;
+  color: var(--ar-ink);
+  font-family: var(--font-body);
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+}
+
+.ar-root--message {
+  display: grid;
+  place-content: center;
+  gap: 16px;
+  padding: 24px;
+  background: #14111f;
+  text-align: center;
 }
 
 .ar-canvas,
@@ -503,29 +535,85 @@ body[data-game='arena'] {
   overflow: hidden;
 }
 
-/* The game's text sits on the scene, so it brings its own dark backing. */
+/* ---- HUD ---- */
+
 .ar-hud {
   position: absolute;
-  inset: 10px 10px auto;
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 10px;
+  top: calc(10px + env(safe-area-inset-top));
+  left: calc(10px + env(safe-area-inset-left));
+  right: calc(10px + env(safe-area-inset-right));
+  display: grid;
+  gap: 8px;
   pointer-events: none;
-  color: #fff;
+}
+
+.ar-hud__row,
+.ar-hud__right {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ar-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--ar-line);
+  border-radius: 12px;
+  background: var(--ar-glass);
+  color: var(--ar-ink);
+  font: 700 0.95rem/1 var(--font-body);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.ar-chip--button {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.ar-chip--button:hover {
+  border-color: rgb(255 255 255 / 0.3);
+}
+
+.ar-chip--button:focus-visible,
+.ar-btn:focus-visible {
+  outline: 2px solid var(--ar-magic);
+  outline-offset: 2px;
+}
+
+.ar-chip--icon {
+  justify-content: center;
+  width: 40px;
+  padding: 0;
+  font-size: 1.15rem;
+}
+
+.ar-gold {
+  color: var(--ar-gold);
+}
+
+.ar-gold__coin {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #ffe7a3, var(--ar-gold) 55%, #b07d16);
 }
 
 .ar-bars {
   display: grid;
   gap: 6px;
-  width: min(56%, 260px);
+  width: min(62%, 280px);
 }
 
 .ar-bar {
   position: relative;
   height: 18px;
   border-radius: 9px;
-  background: rgb(20 16 34 / 0.62);
+  background: var(--ar-glass);
   overflow: hidden;
 }
 
@@ -570,30 +658,46 @@ body[data-game='arena'] {
   background: #b3a4ff;
 }
 
-.ar-score {
+.ar-weaponpill {
+  position: absolute;
+  left: calc(10px + env(safe-area-inset-left));
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  font-size: 0.85rem;
+  height: 36px;
+}
+
+.ar-weaponpill__dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-shadow: 0 0 6px rgb(255 255 255 / 0.35);
+}
+
+.ar-notice {
+  position: absolute;
+  left: 50%;
+  top: calc(118px + env(safe-area-inset-top));
+  transform: translateX(-50%);
+}
+
+.ar-notice__card {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font: 700 0.85rem/1 var(--font-body);
-}
-
-.ar-score__item {
+  gap: 10px;
+  padding: 8px 8px 8px 14px;
+  border: 1px solid var(--ar-line);
+  border-radius: 14px;
+  background: var(--ar-panel);
+  font-weight: 700;
   white-space: nowrap;
-  padding: 6px 9px;
-  border-radius: 8px;
-  background: rgb(20 16 34 / 0.62);
+  animation: ar-in 0.25s ease-out;
 }
 
-.ar-pause {
-  pointer-events: auto;
-  width: 40px;
-  height: 40px;
-  border: 0;
-  border-radius: 10px;
-  background: rgb(20 16 34 / 0.62);
-  color: #fff;
-  font-size: 0.85rem;
-  cursor: pointer;
+@keyframes ar-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
 }
 
 .ar-pop {
@@ -613,12 +717,17 @@ body[data-game='arena'] {
   font-size: 1.2rem;
 }
 
+.ar-pop--gold {
+  color: var(--ar-gold);
+  font-size: 0.95rem;
+}
+
 .ar-root.is-hurt::after {
   content: '';
   position: absolute;
   inset: 0;
   pointer-events: none;
-  box-shadow: inset 0 0 60px rgb(229 72 77 / 0.75);
+  box-shadow: inset 0 0 70px rgb(229 72 77 / 0.75);
   animation: ar-hurt 0.35s ease-out forwards;
 }
 
@@ -631,17 +740,21 @@ body[data-game='arena'] {
 .ar-banner {
   position: absolute;
   left: 50%;
-  top: 30%;
+  top: 32%;
   transform: translate(-50%, -50%);
   font: 800 2.2rem/1 var(--font-display);
   color: #fff;
-  text-shadow: 0 2px 10px #4a2fc4, 0 1px 2px #1b1630;
+  text-align: center;
+  white-space: nowrap;
+  text-shadow:
+    0 2px 10px #4a2fc4,
+    0 1px 2px #1b1630;
   opacity: 0;
   pointer-events: none;
 }
 
 .ar-banner.is-showing {
-  animation: ar-banner 1.6s ease-out;
+  animation: ar-banner 1.8s ease-out;
 }
 
 @keyframes ar-banner {
@@ -663,12 +776,11 @@ body[data-game='arena'] {
 .ar-hint {
   position: absolute;
   left: 50%;
-  bottom: 18px;
+  bottom: calc(60px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
   padding: 8px 14px;
   border-radius: 999px;
-  background: rgb(20 16 34 / 0.62);
-  color: #fff;
+  background: var(--ar-glass);
   font-weight: 600;
   font-size: 0.9rem;
   white-space: nowrap;
@@ -697,33 +809,220 @@ body[data-game='arena'] {
   transform: translate(-50%, -50%);
 }
 
+/* ---- menu and messages ---- */
+
 .ar-overlay {
   position: absolute;
   inset: 0;
   display: grid;
   place-items: center;
-  padding: 16px;
-  background: rgb(20 16 34 / 0.45);
+  padding: calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));
+  background: rgb(12 10 22 / 0.5);
+  user-select: text;
+  -webkit-user-select: text;
 }
 
-.ar-card {
+.ar-panel {
   display: grid;
-  gap: 12px;
+  gap: 14px;
+  width: min(100%, 460px);
+  max-height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: 18px;
+  border: 1px solid var(--ar-line);
+  border-radius: 20px;
+  background: var(--ar-panel);
+  box-shadow: 0 20px 60px rgb(0 0 0 / 0.45);
+  animation: ar-in 0.2s ease-out;
+}
+
+.ar-panel--small {
+  width: min(100%, 340px);
   justify-items: center;
-  width: min(100%, 320px);
-  padding: 22px 20px;
-  border-radius: var(--radius-l);
-  background: var(--surface);
   text-align: center;
 }
 
-.ar-card__title {
-  font: 800 1.8rem/1 var(--font-display);
+.ar-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ar-panel__title {
+  font: 800 1.7rem/1 var(--font-display);
+}
+
+.ar-panel__sub {
+  margin-top: 4px;
+  font: 700 1rem/1 var(--font-display);
+  color: var(--ar-ink-2);
+}
+
+.ar-panel__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ar-panel__note {
+  font-size: 0.8rem;
+  color: var(--ar-ink-2);
+}
+
+.ar-message {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgb(143 123 255 / 0.18);
+  font-weight: 600;
+}
+
+.ar-stats {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.ar-stat {
+  display: grid;
+  padding: 8px 6px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.05);
+  text-align: center;
+}
+
+.ar-stat__value {
+  font: 800 1.05rem/1.2 var(--font-display);
+  white-space: nowrap;
+}
+
+.ar-stat__label {
+  font-size: 0.72rem;
+  color: var(--ar-ink-2);
+}
+
+.ar-weapons {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ar-weapon {
+  display: grid;
+  grid-template-columns: 14px 1fr;
+  gap: 10px;
+  align-items: start;
+  padding: 10px 12px;
+  border: 1px solid var(--ar-line);
+  border-radius: 12px;
+}
+
+.ar-weapon.is-equipped {
+  border-color: var(--ar-magic);
+  background: rgb(143 123 255 / 0.1);
+}
+
+.ar-weapon.is-locked {
+  opacity: 0.55;
+}
+
+.ar-weapon__dot {
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+  border-radius: 50%;
+}
+
+.ar-weapon__text {
+  display: grid;
+  gap: 3px;
+}
+
+.ar-weapon__name {
+  font-weight: 700;
+}
+
+.ar-weapon__desc {
+  font-size: 0.85rem;
+  color: var(--ar-ink-2);
+}
+
+.ar-weapon__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.ar-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 0.07);
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ar-ink-2);
+}
+
+.ar-btn {
+  min-height: 42px;
+  padding: 0 16px;
+  border: 1px solid var(--ar-line);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.08);
+  color: var(--ar-ink);
+  font: 700 0.95rem/1 var(--font-body);
+  cursor: pointer;
+}
+
+.ar-btn:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.14);
+}
+
+.ar-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ar-btn--small {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 0.82rem;
+}
+
+.ar-btn--primary {
+  border-color: transparent;
+  background: var(--ar-magic);
+  color: #140d33;
+}
+
+.ar-btn--primary:hover:not(:disabled) {
+  background: #a493ff;
+}
+
+.ar-btn--gold {
+  border-color: rgb(242 193 78 / 0.5);
+  color: var(--ar-gold);
+}
+
+.ar-btn--danger {
+  color: var(--ar-danger);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .ar-banner.is-showing {
     animation-duration: 2.4s;
     animation-timing-function: steps(1, end);
+  }
+  .ar-panel,
+  .ar-notice__card {
+    animation: none;
   }
 }

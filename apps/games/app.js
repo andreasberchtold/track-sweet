@@ -3,11 +3,12 @@
 // opened (so a big game later costs nothing until it is played).
 //
 // A game module exports:
-//   mount({ root, store, shell, today }) -> optional cleanup function
+//   mount({ root, store, shell, today, leave }) -> optional cleanup function
 //   summary({ store, today }) -> one line for its card ("Not played yet")
 // Its data goes in the "plays" collection, tagged with the game's id.
 // A big game can give its card line in a small separate module ("info"),
-// so the start screen does not load the whole game.
+// so the start screen does not load the whole game. A "fullscreen" game
+// covers the whole screen and brings its own way back (it calls leave()).
 
 import { startApp } from '../../core/shell.js';
 import { h, mount } from '../../core/dom.js';
@@ -26,6 +27,7 @@ const GAMES = [
     blurb: 'Run through the woods while your mage fights on its own. Level up and last as long as you can.',
     load: () => import('./arena/game.js'),
     info: () => import('./arena/summary.js'),
+    fullscreen: true,
   },
 ];
 
@@ -65,33 +67,38 @@ function mountApp({ root, store, shell }) {
   async function show() {
     seen = store.changes;
     shownDay = todayISO();
-    cleanup?.();
+    // Clear it first: a game's cleanup saves, and saving can bring us back here.
+    const done = cleanup;
     cleanup = null;
+    done?.();
     const id = location.hash.slice(1);
     const game = GAMES.find((g) => g.id === id);
     document.body.dataset.game = game ? game.id : '';
+    document.body.classList.toggle('gm-fullscreen', Boolean(game?.fullscreen));
     if (!game) {
       mount(root, hub());
       return;
     }
     const module = await moduleOf(game);
     if (location.hash.slice(1) !== game.id) return; // left again while loading
-    const area = h('div', { class: 'gm-game' });
-    mount(
-      root,
-      h(
-        'div',
-        { class: 'gm-gamebar' },
-        h('a', { class: 'gm-back', href: '#', onclick: back }, '‹ All games'),
-        h('h2', { class: 'gm-gamebar__title' }, game.name),
-      ),
-      area,
-    );
-    cleanup = module.mount({ root: area, store, shell, today: todayISO() }) ?? null;
+    const area = h('div', { class: game.fullscreen ? 'gm-game gm-game--full' : 'gm-game' });
+    if (game.fullscreen) mount(root, area);
+    else
+      mount(
+        root,
+        h(
+          'div',
+          { class: 'gm-gamebar' },
+          h('a', { class: 'gm-back', href: '#', onclick: back }, '‹ All games'),
+          h('h2', { class: 'gm-gamebar__title' }, game.name),
+        ),
+        area,
+      );
+    cleanup = module.mount({ root: area, store, shell, today: todayISO(), leave: () => back() }) ?? null;
   }
 
   function back(event) {
-    event.preventDefault();
+    event?.preventDefault();
     if (fromHub) {
       history.back();
     } else {

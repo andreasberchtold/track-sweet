@@ -289,30 +289,56 @@ dictionary (SCOWL, see `LICENSE-words.txt`) via
 `scripts/daily-word-lists.py`. To add an answer, add it to `ANSWERS`;
 appending keeps the earlier days unchanged.
 
-**Arena** (3D, the start of the RPG). A clearing in the woods seen from
-above. Steer the mage with WASD or the arrow keys (physical keys, so the
-same on QWERTZ), or drag anywhere on the game for a joystick under your
-finger. The mage attacks the nearest enemy in range by itself with magic
-bolts. Slimes come from the start, boars after 45 seconds, and both get
-tougher the longer the run lasts. Defeated enemies give experience; each
-level heals and gives more health, harder hits and faster attacks. Contact
-with an enemy costs health; at zero the run ends and the best level, kills
-and time are saved. Pause with the button, Esc or P; switching away pauses
-too.
+**Arena** (3D, the start of the RPG). Full screen, with its own "‹ Games"
+button and menu. The mage starts in a safe clearing; around it, enemies
+wait in camps: slimes near the middle (levels 1 to 3), boars further out
+(4 to 7), golems at the edge (8 to 12). Each enemy shows its level,
+coloured by how it compares to yours (grey easy, white even, orange hard,
+red deadly). Enemies only fight when you come close or hit them (the whole
+camp wakes up), follow you a limited distance, then walk home and heal.
+Defeated enemies come back at their camp after 45 seconds, but only once
+you are a few steps away; a quiet "↻ 32 s" at the camp shows when.
+
+Steer with WASD or the arrow keys (physical keys, so the same on QWERTZ),
+or drag anywhere for a joystick under your finger. The mage attacks the
+nearest enemy in range by itself, with the equipped staff:
+
+| Staff | Attack | Upgrades improve | Found |
+| --- | --- | --- | --- |
+| Apprentice staff | one bolt | damage, attack speed | from the start |
+| Twin staff | bolts at 2 to 5 enemies at once | damage, number of targets | dropped by boars |
+| Ember staff | fireball with splash damage around the hit | damage, splash radius | dropped by golems |
+| Storm staff | lightning that jumps from enemy to enemy | damage, number of jumps | dropped by golems |
+
+Enemies give experience (little from much weaker ones) and gold. Gold pays
+for upgrades (+1 to +5) in the menu (☰, Esc, P or M), which also equips
+staffs. Each drop roll that misses makes that staff more likely next time.
+At zero health you wake up in the clearing; nothing is lost.
+
+Saving: position and progress are saved when leaving the game, when
+switching away, after level-ups and finds, and every 20 seconds while
+moving (collection `plays`, id `arena-save`). The menu has "Export
+savegame" (a JSON file with everything), "Load savegame" (jump to the point
+in such a file, for example to test a part of the game) and "Reset
+progress" (asks twice). Saves are checked on loading (`save.js`), so a
+hand-edited file with odd values still loads safely.
 
 Arena is built from plain shapes in code (no model files): `logic.js` holds
-the rules and numbers (tested in Node), `models.js` the figures, `world.js`
-the scene, `input.js` the steering and `game.js` the loop and display. The
-start screen only loads `summary.js`, so the 3D engine (about 700 KB) is
-loaded when the game is opened. three.js r170 is in `apps/games/lib/three/`;
-to update it, replace `three.module.min.js` with the file of the same name
-from a newer release's `build/` folder.
+the rules (enemies, camps, levels, targets), `weapons.js` the staffs,
+`save.js` the save format (all tested in Node), `models.js` the figures,
+`world.js` the scene (trees and rocks as instanced meshes, which keeps
+phones fast), `input.js` the steering, `menu.js` the menu and `game.js` the
+loop. The start screen only loads `summary.js`, so the 3D engine (about
+700 KB) is loaded when the game is opened. three.js r170 is in
+`apps/games/lib/three/`; to update it, replace `three.module.min.js` with
+the file of the same name from a newer release's `build/` folder.
 
 To add a game: create `apps/games/<id>/game.js` exporting
 `mount({ root, store, shell, today })` (may return a clean-up function) and
 `summary({ store, today })` (the line on its card), then add it to `GAMES`
 in `apps/games/app.js` (with `info` pointing to a small module that only
-exports `summary`, if the game is big). Bigger libraries (for example three.js for 3D) are
+exports `summary`, if the game is big, and `fullscreen: true` if it covers
+the whole screen; it then gets `leave()` to go back). Bigger libraries (for example three.js for 3D) are
 copied into the game's folder as an ES module file, since there is no build
 step.
 

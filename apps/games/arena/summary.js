@@ -2,11 +2,12 @@
 // does not load the 3D engine.
 
 import { formatTime } from './logic.js';
-
-export const BEST_ID = 'arena-best';
+import { SAVE_ID, normalizeSave } from './save.js';
+import { WEAPONS } from './weapons.js';
 
 export function summary({ store }) {
-  const best = store.get('plays', BEST_ID);
-  if (!best) return 'Not played yet';
-  return `Best: level ${best.bestLevel}, ${best.bestKills} defeated, ${formatTime(best.bestTime)} survived`;
+  const save = normalizeSave(store.get('plays', SAVE_ID));
+  if (!save) return 'Not played yet';
+  const upgrade = save.weapons[save.equipped];
+  return `Level ${save.level}, ${WEAPONS[save.equipped].name}${upgrade ? ` +${upgrade}` : ''}, ${formatTime(save.playTime)} played`;
 }

@@ -5,17 +5,19 @@ import { keyDirection, stickDirection } from './logic.js';
 
 const STICK_MAX = 50; // pixels for full speed
 
-export function createInput({ surface, stickBase, stickKnob, onPause }) {
+export function createInput({ surface, stickBase, stickKnob, onMenu }) {
   const pressed = new Set();
   let pointer = null; // { id, x, y, dx, dy }
 
   function onKeyDown(event) {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (document.querySelector('dialog[open]') || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
-    if (event.code === 'Escape' || event.code === 'KeyP') {
-      onPause();
+    if (event.code === 'Escape' || event.code === 'KeyP' || event.code === 'KeyM') {
+      event.preventDefault();
+      onMenu();
       return;
     }
+    if (/^(INPUT|BUTTON)$/.test(event.target.tagName) && /^(Enter|Space)$/.test(event.code)) return;
     if (/^(Arrow|Key[WASD]$|Space)/.test(event.code)) event.preventDefault();
     pressed.add(event.code);
   }
