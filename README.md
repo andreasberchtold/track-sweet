@@ -135,10 +135,33 @@ lookups per day; when the limit is reached, the rest follows the next day.
 
 A title's details show where it can be streamed, rented or bought in the
 chosen country (menu, next to the title language; Switzerland by
-default), with a link to JustWatch. The data is JustWatch's, provided
+default; a CH / US switch sits in the box), with a link to JustWatch.
+The data is JustWatch's, provided
 through TMDB. Watchlist titles also show "On Netflix, ..." in the list;
 that is refreshed weekly in the background, and whenever a title is
 opened.
+
+## Series
+
+A series is tracked by season. Its details list the seasons (from TMDB,
+with episode counts and years); tapping a season marks it seen today, and
+the day can be changed or added later. The status follows from the
+seasons: none seen is the watchlist, some is watching, all is watched.
+"Mark all as seen" and choosing "Watched" mark every season that is out.
+
+The Watched tab groups series by how far you are:
+
+- **New season**: a season came out after you had seen all earlier ones.
+- **Watching now**: seasons left to watch.
+- **On hold**: watching, but nothing marked for half a year.
+- **Waiting for a new season**: all seasons so far seen, and the series
+  continues (with the next season's date when known).
+- **Watched**: finished series, together with watched movies.
+
+Seasons of series you watch are checked weekly in the background, so new
+seasons are noticed. Choosing "Not interesting" for a series in progress
+keeps a note of how far you got ("Stopped after S2"). Older entries that
+only had a season count are read as those seasons, on unknown days.
 
 ## Moving over from SIMKL
 

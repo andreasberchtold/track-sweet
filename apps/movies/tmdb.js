@@ -3,6 +3,8 @@
 // short "API key" or the long "API read access token" from
 // https://www.themoviedb.org/settings/api
 
+import { seasonFacts } from './series.js';
+
 const API = 'https://api.themoviedb.org/3';
 const IMAGES = 'https://image.tmdb.org/t/p';
 
@@ -54,6 +56,7 @@ export function createTmdb({ getKey, getLanguage, fetchImpl = (...args) => globa
           seasonsTotal: Number(data.number_of_seasons) || null,
           posterPath: data.poster_path || null,
           genres: genreNames(data),
+          ...seasonFacts(data),
         };
       }
       const data = await call(`/movie/${tmdbId}`, {}, signal);

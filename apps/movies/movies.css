@@ -274,6 +274,88 @@
   font-size: 0.9375rem;
 }
 
+.mv-where__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+
+.mv-where__switch .pa-seg__option {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 0.8125rem;
+}
+
+.mv-seasons__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.mv-season {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.mv-season__toggle {
+  flex: 1 1 9rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0;
+  min-height: 48px;
+  padding: 4px 14px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+  text-align: left;
+  cursor: pointer;
+}
+
+.mv-season__toggle[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.mv-season__toggle:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.mv-season__n {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.mv-season__facts {
+  font-size: 0.8125rem;
+  opacity: 0.8;
+}
+
+.mv-season__nodate {
+  flex: 0 0 auto;
+  color: var(--ink-2);
+}
+
+.mv-season__date {
+  flex: 0 1 9.5rem;
+  min-height: 40px;
+  padding: 6px 10px;
+  font-size: 0.875rem;
+}
+
+.mv-seasons__add {
+  justify-self: start;
+}
+
 .mv-where__title {
   font-size: 0.875rem;
   font-weight: 700;

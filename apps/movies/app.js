@@ -8,6 +8,17 @@ import { createTmdb, formatRuntime, imdbUrl, justWatchUrl, posterUrl, WATCH_COUN
 import { enrich, mapSimkl, mergeImport } from './simkl.js';
 import { findAll, mergeWatchlist, parseList, tagsForNote, toEntry } from './listimport.js';
 import { createOmdb, OmdbKeyError } from './omdb.js';
+import {
+  airedSeasons,
+  allSeasons,
+  lastActivity,
+  progressText,
+  seenSeasons,
+  seriesState,
+  statusForState,
+  syncSeries,
+  upcomingSeason,
+} from './series.js';
 
 const TITLES = 'titles';
 
@@ -216,12 +227,23 @@ function mountApp({ root, store, shell }) {
       mount(list, section(`${shown.length} not interesting`, shown));
       return;
     }
-    const watching = shown.filter((t) => t.status === 'watching');
-    const watched = shown.filter((t) => t.status === 'watched');
+    // Series are grouped by how far you are; movies are simply watched.
+    const today = todayISO();
+    const groups = { newseason: [], watching: [], onhold: [], caughtup: [], finished: [] };
+    for (const t of shown) {
+      const state = t.mediaType === 'tv' ? seriesState(t, today) : t.status === 'watching' ? 'watching' : 'finished';
+      (groups[state] ?? groups.finished).push(t);
+    }
+    const byActivity = (a, b) => lastActivity(b).localeCompare(lastActivity(a));
+    const byNextSeason = (a, b) =>
+      (upcomingSeason(a, today)?.airDate ?? '9999').localeCompare(upcomingSeason(b, today)?.airDate ?? '9999');
     mount(
       list,
-      watching.length ? section('Watching now', watching) : null,
-      watched.length ? section(`${watched.length} watched`, watched) : null,
+      groups.newseason.length ? section('New season', groups.newseason.sort(byActivity)) : null,
+      groups.watching.length ? section('Watching now', groups.watching.sort(byActivity)) : null,
+      groups.onhold.length ? section('On hold', groups.onhold.sort(byActivity)) : null,
+      groups.caughtup.length ? section('Waiting for a new season', groups.caughtup.sort(byNextSeason)) : null,
+      groups.finished.length ? section(`${groups.finished.length} watched`, groups.finished) : null,
     );
   }
 
@@ -495,14 +517,23 @@ function mountApp({ root, store, shell }) {
     const form = h('form', { class: 'pa-form mv-editor', onsubmit: save });
     const panel = shell.sheet({ title: isNew ? 'Add title' : 'Edit title', body: form });
 
-    // Look up IMDb id, running time, seasons and genres once per title.
-    if (draft.tmdbId && (!draft.tmdbDetails || !Array.isArray(draft.genres)) && tmdb.hasKey()) {
+    if (draft.mediaType === 'tv') draft.seasonsSeen = Object.fromEntries(seenSeasons(draft));
+    const editingDate = new Set(); // seasons whose unknown day is being filled in
+
+    // Look up IMDb id, running time, seasons and genres once per title (seasons of a series daily).
+    const seasonsStale = draft.mediaType === 'tv' && (draft.seasonInfoCheckedOn ?? '') < todayISO();
+    if (draft.tmdbId && (!draft.tmdbDetails || !Array.isArray(draft.genres) || seasonsStale) && tmdb.hasKey()) {
       tmdb
         .details(draft.mediaType, draft.tmdbId)
         .then((found) => {
           const extra = { imdbId: draft.imdbId || found.imdbId, runtime: draft.runtime || found.runtime, genres: found.genres, tmdbDetails: true };
           if (found.seasonsTotal) extra.seasonsTotal = found.seasonsTotal;
           if (found.posterPath && !draft.posterPath) extra.posterPath = found.posterPath;
+          if (found.seasonInfo) {
+            extra.seasonInfo = found.seasonInfo;
+            extra.showStatus = found.showStatus;
+            extra.seasonInfoCheckedOn = todayISO();
+          }
           Object.assign(draft, extra);
           if (!isNew && store.get(TITLES, title.id)) store.put(TITLES, { id: title.id, ...extra });
           const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? '');
@@ -523,10 +554,10 @@ function mountApp({ root, store, shell }) {
       tmdb
         .providers(draft.mediaType, draft.tmdbId, country)
         .then((found) => {
-          const streaming = { country, ...found, checkedOn: todayISO() };
-          draft.streaming = streaming;
+          const streamingBy = { ...draft.streamingBy, [country]: { ...found, checkedOn: todayISO() } };
+          draft.streamingBy = streamingBy;
           streamingState = 'done';
-          if (!isNew && store.get(TITLES, title.id)) store.put(TITLES, { id: title.id, streaming });
+          if (!isNew && store.get(TITLES, title.id)) store.put(TITLES, { id: title.id, streamingBy });
         })
         .catch(() => {
           streamingState = 'failed';
@@ -643,17 +674,27 @@ function mountApp({ root, store, shell }) {
           statuses.map((s) => [s, STATUS_LABEL[s]]),
           draft.status,
           (value) => {
+            if (isSeries) {
+              const today = todayISO();
+              if (value === 'watched') {
+                // All seasons that are out count as seen; new ones today.
+                for (const season of airedSeasons(draft, today)) draft.seasonsSeen[season.n] ??= today;
+              }
+              if (value === 'watchlist') draft.seasonsSeen = {};
+            }
             draft.status = value;
             if (value === 'watched' && !draft.watchedOn) draft.watchedOn = todayISO();
             draw();
           },
         ),
 
+        isSeries && draft.status !== 'notinterested' ? seasonsControl() : null,
+
         draft.status === 'watchlist' ? withControl() : null,
 
         seen ? ratingControl() : null,
 
-        draft.status === 'watched'
+        draft.status === 'watched' && !isSeries
           ? field(
               'Watched on',
               h('input', {
@@ -665,8 +706,6 @@ function mountApp({ root, store, shell }) {
               }),
             )
           : null,
-
-        isSeries && seen ? seasonsControl() : null,
 
         field(
           'Notes',
@@ -725,7 +764,32 @@ function mountApp({ root, store, shell }) {
     function whereToWatch() {
       const country = store.setting('watchCountry', 'CH');
       const countryName = WATCH_COUNTRIES.find(([code]) => code === country)?.[1] ?? country;
-      const s = draft.streaming?.country === country ? draft.streaming : null;
+      const s = streamingIn(draft, country);
+      // Quick switch between Switzerland and the US (and the menu's choice, if another).
+      const quick = [...new Set(['CH', 'US', country])];
+      const switcher = h(
+        'div',
+        { class: 'pa-seg mv-where__switch', role: 'group', 'aria-label': 'Country' },
+        quick.map((code) =>
+          h(
+            'button',
+            {
+              class: 'pa-seg__option',
+              type: 'button',
+              'aria-pressed': String(code === country),
+              onclick: () => {
+                if (code === country) return;
+                store.setSetting('watchCountry', code);
+                streamingState = streamingIn(draft, code) ? 'done' : 'loading';
+                draw();
+                lookUpStreaming();
+                setTimeout(() => fillMissingDetails(store, shell), 500);
+              },
+            },
+            code === 'CH' ? 'CH' : code === 'US' ? 'US' : code,
+          ),
+        ),
+      );
       const line = (label, names) =>
         names?.length ? h('p', null, h('span', { class: 'mv-where__label' }, label), names.join(', ')) : null;
       let body;
@@ -743,7 +807,7 @@ function mountApp({ root, store, shell }) {
       return h(
         'section',
         { class: 'mv-where' },
-        h('h3', { class: 'mv-where__title' }, `Where to watch in ${countryName}`),
+        h('div', { class: 'mv-where__head' }, h('h3', { class: 'mv-where__title' }, `Where to watch in ${countryName}`), draft.tmdbId ? switcher : null),
         body,
         h(
           'div',
@@ -796,30 +860,111 @@ function mountApp({ root, store, shell }) {
       );
     }
 
+    /** One row per season: tap to mark it seen (today), then adjust the day if needed. */
     function seasonsControl() {
-      const total = draft.seasonsTotal;
-      const value = h('span', { class: 'mv-stepper__value' });
-      const paint = () => {
-        const n = draft.seasonsWatched ?? 0;
-        value.textContent = total ? `${n} of ${total}` : String(n);
+      const today = todayISO();
+      const aired = new Set(airedSeasons(draft, today).map((x) => x.n));
+      const seasons = allSeasons(draft);
+      const changed = () => {
+        if (draft.status !== 'notinterested') draft.status = statusForState(seriesState({ ...draft, newSeason: false }, today));
+        draft.newSeason = false;
+        draw();
       };
-      const step = (delta) => {
-        const next = Math.max(0, (draft.seasonsWatched ?? 0) + delta);
-        draft.seasonsWatched = total ? Math.min(total, next) : next;
-        paint();
-      };
-      paint();
+      const rows = seasons.map((season) => {
+        const seenOn = draft.seasonsSeen[season.n];
+        const isSeen = seenOn !== undefined;
+        const out = aired.has(season.n);
+        const facts = [
+          season.episodes ? `${season.episodes} episodes` : null,
+          season.airDate ? (out ? season.airDate.slice(0, 4) : `coming ${formatDate(season.airDate)}`) : out ? null : 'announced',
+        ]
+          .filter(Boolean)
+          .join(', ');
+        return h(
+          'li',
+          { class: `mv-season${isSeen ? ' is-seen' : ''}` },
+          h(
+            'button',
+            {
+              class: 'mv-season__toggle',
+              type: 'button',
+              'aria-pressed': String(isSeen),
+              disabled: !out && !isSeen,
+              onclick: () => {
+                if (isSeen) delete draft.seasonsSeen[season.n];
+                else draft.seasonsSeen[season.n] = today;
+                changed();
+              },
+            },
+            h('span', { class: 'mv-season__n' }, `Season ${season.n}`),
+            facts ? h('span', { class: 'mv-season__facts' }, facts) : null,
+          ),
+          isSeen && (seenOn || editingDate.has(season.n))
+            ? h('input', {
+                class: 'pa-input mv-season__date',
+                type: 'date',
+                max: today,
+                value: seenOn || '',
+                'aria-label': `Season ${season.n} watched on`,
+                oninput: (e) => (draft.seasonsSeen[season.n] = e.target.value || ''),
+              })
+            : isSeen
+              ? h(
+                  'button',
+                  {
+                    class: 'pa-btn pa-btn--small pa-btn--quiet mv-season__nodate',
+                    type: 'button',
+                    'aria-label': `Season ${season.n}: add the day you watched it`,
+                    onclick: () => {
+                      editingDate.add(season.n);
+                      draw();
+                    },
+                  },
+                  'Add date',
+                )
+              : null,
+        );
+      });
+      const unseenOut = [...aired].filter((n) => draft.seasonsSeen[n] === undefined);
       return h(
         'div',
-        { class: 'pa-row pa-row--between' },
-        h('span', { class: 'pa-label' }, 'Seasons watched'),
+        { class: 'pa-field mv-seasons' },
         h(
           'div',
-          { class: 'mv-stepper' },
-          h('button', { class: 'pa-icon-btn', type: 'button', 'aria-label': 'One season fewer', onclick: () => step(-1) }, icon(ICONS.minus)),
-          value,
-          h('button', { class: 'pa-icon-btn', type: 'button', 'aria-label': 'One season more', onclick: () => step(1) }, icon(ICONS.plus)),
+          { class: 'pa-row pa-row--between' },
+          h('span', { class: 'pa-label' }, 'Seasons'),
+          unseenOut.length > 1
+            ? h(
+                'button',
+                {
+                  class: 'pa-btn pa-btn--small pa-btn--quiet',
+                  type: 'button',
+                  onclick: () => {
+                    for (const n of unseenOut) draft.seasonsSeen[n] = today;
+                    changed();
+                  },
+                },
+                'Mark all as seen',
+              )
+            : null,
         ),
+        seasons.length
+          ? h('ul', { class: 'mv-seasons__list' }, rows)
+          : h('p', { class: 'pa-muted' }, draft.tmdbId ? 'Looking up the seasons' : 'No seasons yet.'),
+        !draft.seasonInfo?.length
+          ? h(
+              'button',
+              {
+                class: 'pa-btn pa-btn--small mv-seasons__add',
+                type: 'button',
+                onclick: () => {
+                  draft.seasonsTotal = seasons.length + 1;
+                  draw();
+                },
+              },
+              'Add a season',
+            )
+          : null,
       );
     }
 
@@ -834,6 +979,14 @@ function mountApp({ root, store, shell }) {
       if (draft.mediaType !== 'tv') {
         draft.seasonsWatched = null;
         draft.seasonsTotal = null;
+        delete draft.seasonsSeen;
+      } else {
+        const seenNow = Object.keys(draft.seasonsSeen ?? {}).map(Number);
+        // Stopping a series: remember how far you got.
+        if (draft.status === 'notinterested' && seenNow.length && !/stopped/i.test(draft.notes ?? '')) {
+          draft.notes = [`Stopped after S${Math.max(...seenNow)}`, (draft.notes ?? '').trim()].filter(Boolean).join('. ');
+        }
+        Object.assign(draft, syncSeries(draft, todayISO()));
       }
       store.put(TITLES, { ...draft, title: titleText, notes: (draft.notes ?? '').trim() });
       panel.close();
@@ -1438,10 +1591,14 @@ function ratingsLine(title) {
   return h('p', { class: 'mv-ratings' }, parts);
 }
 
+/** Stored "where to watch" for a country, or null. (Older entries kept one country in "streaming".) */
+function streamingIn(title, country) {
+  return title.streamingBy?.[country] ?? (title.streaming?.country === country ? title.streaming : null);
+}
+
 /** Stored "where to watch" for the chosen country, or null. */
 function streamingFor(title, store) {
-  const s = title.streaming;
-  return s && s.country === store.setting('watchCountry', 'CH') ? s : null;
+  return streamingIn(title, store.setting('watchCountry', 'CH'));
 }
 
 function omdbFor(store) {
@@ -1455,6 +1612,7 @@ function genreText(title) {
 
 const RATINGS_MAX_AGE_DAYS = 30;
 const STREAMING_MAX_AGE_DAYS = 7;
+const SEASONS_MAX_AGE_DAYS = 7;
 
 /** Run a lookup for each item, three at a time. Stops early when `stop()` says so. */
 async function eachLimited(items, fn, stop = () => false) {
@@ -1476,6 +1634,7 @@ async function eachLimited(items, fn, stop = () => false) {
  * 2. OMDb: IMDb and Rotten Tomatoes ratings for titles with an IMDb id,
  *    refreshed once they are a month old.
  * 3. TMDB/JustWatch: where watchlist titles can be watched, weekly.
+ * 4. TMDB: seasons of series, to notice new ones and keep the status right.
  */
 let fillingDetails = false;
 async function fillMissingDetails(store, shell, { refetchAll = false } = {}) {
@@ -1548,18 +1707,60 @@ async function fillMissingDetails(store, shell, { refetchAll = false } = {}) {
           (t) =>
             t.status === 'watchlist' &&
             t.tmdbId &&
-            (!t.streaming || t.streaming.country !== country || (t.streaming.checkedOn ?? '') < oldest),
+            ((streamingIn(t, country)?.checkedOn ?? '') < oldest),
         );
       const updates = new Map();
       await eachLimited(todo, async (title) => {
         try {
           const found = await tmdb.providers(title.mediaType, title.tmdbId, country);
-          updates.set(title.id, { streaming: { country, ...found, checkedOn: todayISO() } });
+          updates.set(title.id, { streamingBy: { ...title.streamingBy, [country]: { ...found, checkedOn: todayISO() } } });
         } catch {
           // Try again next time.
         }
       });
       write(updates);
+    }
+
+    // 4. Seasons of series you watch or have watched: weekly while a series
+    //    runs, once for ended ones. New seasons move a series back up.
+    if (tmdb.hasKey()) {
+      const today = todayISO();
+      const oldest = new Date(Date.now() - SEASONS_MAX_AGE_DAYS * 86400000).toISOString().slice(0, 10);
+      const todo = store
+        .list(TITLES)
+        .filter(
+          (t) =>
+            t.mediaType === 'tv' &&
+            t.tmdbId &&
+            (t.status === 'watching' || t.status === 'watched') &&
+            (!t.seasonInfo || (!['Ended', 'Canceled'].includes(t.showStatus) && (t.seasonInfoCheckedOn ?? '') < oldest)),
+        );
+      const updates = new Map();
+      const fresh = [];
+      await eachLimited(todo, async (title) => {
+        try {
+          const details = await tmdb.details('tv', title.tmdbId);
+          const next = { ...title, seasonInfo: details.seasonInfo, showStatus: details.showStatus };
+          // Older "watched" entries without seasons: everything out so far was seen.
+          if (title.status === 'watched' && !seenSeasons(title).size) {
+            next.seasonsSeen = Object.fromEntries(airedSeasons(next, today).map((x) => [x.n, '']));
+          }
+          const synced = syncSeries(next, today);
+          if (synced.newSeason && !title.newSeason) fresh.push(title.title);
+          updates.set(title.id, {
+            seasonInfo: next.seasonInfo,
+            showStatus: next.showStatus,
+            seasonInfoCheckedOn: today,
+            ...(next.seasonsSeen !== title.seasonsSeen ? { seasonsSeen: next.seasonsSeen } : {}),
+            ...synced,
+          });
+        } catch {
+          // Try again next time.
+        }
+      });
+      write(updates);
+      if (fresh.length === 1) shell.toast(`New season of ${fresh[0]}`, { ms: 8000 });
+      else if (fresh.length > 1) shell.toast(`New seasons of ${fresh.length} series`, { ms: 8000 });
     }
   } finally {
     fillingDetails = false;
@@ -1575,14 +1776,10 @@ function runtimeText(title) {
 function metaLine(title) {
   const parts = [TYPE_LABEL[title.mediaType], title.year];
   if (title.status === 'watchlist') parts.push(runtimeText(title));
-  if (title.mediaType === 'tv' && title.seasonsWatched) {
-    parts.push(
-      title.seasonsTotal
-        ? `${title.seasonsWatched} of ${title.seasonsTotal} seasons`
-        : `${title.seasonsWatched} ${title.seasonsWatched === 1 ? 'season' : 'seasons'}`,
-    );
+  if (title.mediaType === 'tv' && title.status !== 'notinterested') {
+    parts.push(progressText(title, todayISO(), (d) => formatDate(d, { day: 'numeric', month: 'short', year: 'numeric' })));
   }
-  if (title.status === 'watched' && title.watchedOn) parts.push(`watched ${formatDate(title.watchedOn)}`);
+  if (title.status === 'watched' && title.watchedOn && title.mediaType !== 'tv') parts.push(`watched ${formatDate(title.watchedOn)}`);
   return parts.filter(Boolean).join(', ');
 }
 

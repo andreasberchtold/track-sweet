@@ -62,14 +62,14 @@ test('details of a series: IMDb id, episode length and seasons', async () => {
     'k',
     ok({ number_of_seasons: 4, episode_run_time: [52], poster_path: '/d.jpg', external_ids: { imdb_id: 'tt5753856' } }),
   );
-  assert.deepEqual(await tmdb.details('tv', 77), { imdbId: 'tt5753856', runtime: 52, seasonsTotal: 4, posterPath: '/d.jpg', genres: [] });
+  assert.deepEqual(await tmdb.details('tv', 77), { imdbId: 'tt5753856', runtime: 52, seasonsTotal: 4, posterPath: '/d.jpg', genres: [], seasonInfo: [], showStatus: null });
   assert.equal(calls[0].url.pathname, '/3/tv/77');
   assert.equal(calls[0].url.searchParams.get('append_to_response'), 'external_ids');
 });
 
 test('details cope with missing facts', async () => {
   const { tmdb } = setup('k', ok({ episode_run_time: [], external_ids: {} }));
-  assert.deepEqual(await tmdb.details('tv', 1), { imdbId: null, runtime: null, seasonsTotal: null, posterPath: null, genres: [] });
+  assert.deepEqual(await tmdb.details('tv', 1), { imdbId: null, runtime: null, seasonsTotal: null, posterPath: null, genres: [], seasonInfo: [], showStatus: null });
 });
 
 test('findByImdb returns the matching title, preferring the expected type', async () => {

@@ -8,6 +8,7 @@ Usage:  python3 tests/e2e_movies.py [folder-for-screenshots]
 Needs:  Node.js, Python with Playwright, and Chrome.
 """
 import json
+from datetime import date
 import subprocess
 import sys
 import time
@@ -101,7 +102,9 @@ def main():
                     route.fulfill(json={"imdb_id": f"tt990{tid}", "runtime": 99, "episode_run_time": [55],
                                         "number_of_seasons": 4, "external_ids": {"imdb_id": f"tt990{tid}"}})
                 elif "/tv/1396" in url:
-                    route.fulfill(json={"number_of_seasons": 5, "episode_run_time": [47],
+                    route.fulfill(json={"number_of_seasons": 5, "episode_run_time": [47], "status": "Ended",
+                                        "seasons": [{"season_number": n, "episode_count": 13 if n < 5 else 16,
+                                                     "air_date": f"{2007 + n}-01-20"} for n in range(0, 6)],
                                         "external_ids": {"imdb_id": "tt0903747"}})
                 elif "/find/tt0110912" in url:
                     route.fulfill(json={"movie_results": [{"id": 680, "poster_path": None}], "tv_results": []})
@@ -157,14 +160,19 @@ def main():
             page.locator(".mv-add").click()
             page.get_by_role("searchbox").fill("bre")
             page.get_by_role("button", name="Breaking Bad").click()
-            expect(page.get_by_text("0 of 5")).to_be_visible()
-            page.get_by_role("button", name="Watching", exact=True).click()
-            page.get_by_label("One season more").click()
-            page.get_by_label("One season more").click()
+            seasons = page.locator(".mv-season__toggle")
+            expect(seasons).to_have_count(5)  # specials (season 0) left out
+            expect(seasons.first).to_contain_text("13 episodes, 2008")
+            seasons.nth(0).click()
+            seasons.nth(1).click()
+            # Marking seasons sets the status by itself.
+            expect(page.get_by_role("button", name="Watching", exact=True)).to_have_attribute("aria-pressed", "true")
+            expect(page.get_by_label("Season 2 watched on")).to_have_value(date.today().isoformat())
+            shot(page, "2b-seasons")
             page.get_by_label("Rate 10 of 10").click()
             page.get_by_role("button", name="Add to list").click()
             expect(page.get_by_text("Watching now")).to_be_visible()
-            expect(page.get_by_text("2 of 5 seasons")).to_be_visible()
+            expect(page.get_by_text("S1–S2 of 5 seen")).to_be_visible()
 
             # 4. Something for the watchlist.
             page.get_by_role("button", name="Watchlist", exact=True).click()
@@ -180,6 +188,14 @@ def main():
             expect(where).to_contain_text("RentApple TV")
             expect(where.get_by_role("link", name="Open on JustWatch")).to_have_attribute(
                 "href", "https://www.justwatch.com/ch/Suche?q=Inception")
+            # Quick switch to the US and back.
+            where.get_by_role("group", name="Country").get_by_role("button", name="US").click()
+            expect(where.get_by_role("heading", name="Where to watch in United States")).to_be_visible()
+            expect(where).to_contain_text("Not available to stream, rent or buy in United States right now.")
+            expect(where.get_by_role("link", name="Open on JustWatch")).to_have_attribute(
+                "href", "https://www.justwatch.com/us/search?q=Inception")
+            where.get_by_role("group", name="Country").get_by_role("button", name="CH").click()
+            expect(where).to_contain_text("StreamNetflix")
             expect(page.get_by_role("link", name="Open on IMDb")).to_have_attribute(
                 "href", "https://www.imdb.com/title/tt1375666/")
             page.get_by_role("button", name="Girlfriend").last.click()
@@ -255,11 +271,33 @@ def main():
             expect(other.locator(".pa-status")).to_have_text("Saved")
             other.close()
             page.get_by_role("button", name="Breaking Bad").click()
-            page.get_by_label("One season more").click()
+            page.locator(".mv-season__toggle").nth(2).click()
             page.get_by_role("button", name="Save changes").click()
             expect(page.locator(".pa-status")).to_have_text("Saved")
             expect(page.get_by_label("Rated 7 of 10")).to_be_visible()
-            expect(page.get_by_text("3 of 5 seasons")).to_be_visible()
+            expect(page.get_by_text("S1–S3 of 5 seen")).to_be_visible()
+
+            # 6b. Marking the remaining seasons finishes the series (it has ended).
+            page.get_by_role("button", name="Breaking Bad").click()
+            page.get_by_role("button", name="Mark all as seen").click()
+            expect(page.get_by_role("button", name="Watched", exact=True).last).to_have_attribute("aria-pressed", "true")
+            page.get_by_role("button", name="Save changes").click()
+            expect(page.locator(".mv-item").filter(has_text="Breaking Bad")).to_contain_text("all 5 seasons seen")
+            expect(page.get_by_text("Watching now")).to_have_count(0)
+
+            # 6c. A season seen on an unknown day (as from an import) offers "Add date".
+            page.get_by_role("button", name="Breaking Bad").click()
+            page.get_by_label("Season 1 watched on").fill("")
+            page.get_by_role("button", name="Save changes").click()
+            page.get_by_role("button", name="Breaking Bad").click()
+            page.get_by_role("button", name="Season 1: add the day you watched it").click()
+            page.get_by_label("Season 1 watched on").fill("2024-03-01")
+            page.get_by_role("button", name="Save changes").click()
+            expect(page.locator(".pa-status")).to_have_text("Saved")
+            doc = json.loads(page.evaluate("localStorage.getItem('pa:demo:movies')"))["content"]
+            bb = next(t for t in doc["collections"]["titles"] if t["title"] == "Breaking Bad")
+            assert bb["seasonsSeen"]["1"] == "2024-03-01" and len(bb["seasonsSeen"]) == 5, bb["seasonsSeen"]
+            assert bb["status"] == "watched" and bb["seasonsWatched"] is None, bb
 
             # 7. Delete and undo.
             page.get_by_role("button", name="Stalker").click()
