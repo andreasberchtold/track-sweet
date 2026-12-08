@@ -3,7 +3,7 @@
 // Every guess is saved at once (collection "plays", one entry per day), so
 // a puzzle started on the phone can be finished on the PC.
 
-import { h, mount as mountNodes } from '../../../core/dom.js';
+import { h, icon, mount as mountNodes } from '../../../core/dom.js';
 import { MAX_GUESSES, WORD_LENGTH, evaluate, isValid, letterStates, puzzleFor, shareText, stats, statusAfter, untilMidnight } from './logic.js';
 
 const GAME = 'daily-word';
@@ -11,6 +11,7 @@ const ROWS = {
   qwertz: ['qwertzuiop', 'asdfghjkl', '+yxcvbnm-'],
   qwerty: ['qwertyuiop', 'asdfghjkl', '+zxcvbnm-'],
 };
+const CHART = 'M4 20V11M10 20V5M16 20v-6M21 20H3';
 const PRAISE = ['Genius', 'Brilliant', 'Great', 'Nice', 'Good', 'Phew'];
 
 const playId = (date) => `${GAME}-${date}`;
@@ -32,12 +33,14 @@ export function mount({ root, store, shell, today }) {
   let current = '';
   let busy = false; // during the reveal animation
   let lastRevealed = -1;
+  let alive = true; // false once the player left the game
 
   const board = h('div', { class: 'dw-board', role: 'grid', 'aria-label': 'Guesses' });
   const keyboard = h('div', { class: 'dw-keys', 'aria-label': 'Keyboard' });
   const after = h('div', { class: 'dw-after', 'aria-live': 'polite' });
   const live = h('p', { class: 'dw-sr', 'aria-live': 'assertive' });
-  mountNodes(root, h('p', { class: 'dw-number' }, `Puzzle #${number}`), board, after, keyboard, live);
+  const statsButton = h('button', { class: 'pa-icon-btn dw-statsbtn', type: 'button', 'aria-label': 'Statistics', onclick: () => openStats() }, icon(CHART));
+  mountNodes(root, h('div', { class: 'dw-top' }, h('p', { class: 'dw-number' }, `Puzzle #${number}`), statsButton), board, after, keyboard, live);
 
   document.body.classList.toggle('dw-contrast', Boolean(store.setting('contrast', false)));
 
@@ -110,31 +113,59 @@ export function mount({ root, store, shell, today }) {
     );
   }
 
+  // After the game: a short line where the keyboard was; the statistics
+  // open in a panel (on their own when the game ends, or with the button).
   function drawAfter(guesses, status) {
     if (status === 'playing') {
       after.replaceChildren();
       return;
     }
-    const s = stats(playsOf(store), today);
-    const most = Math.max(1, ...s.distribution);
-    const share = async () => {
-      const text = shareText(number, guesses, answer, status);
-      try {
-        if (navigator.share) await navigator.share({ text });
-        else {
-          await navigator.clipboard.writeText(text);
-          shell.toast('Result copied');
-        }
-      } catch {
-        // cancelled
-      }
-    };
     mountNodes(
       after,
       h(
         'section',
         { class: 'dw-result' },
-        h('p', { class: 'dw-result__title' }, status === 'won' ? `${PRAISE[guesses.length - 1]}! Solved in ${guesses.length}.` : `The word was ${answer.toUpperCase()}.`),
+        h('p', { class: 'dw-result__title' }, resultLine(guesses, status)),
+        h('p', { class: 'pa-muted' }, `Next word in ${untilMidnight()}`),
+        h(
+          'div',
+          { class: 'pa-row' },
+          h('button', { class: 'pa-btn', type: 'button', onclick: openStats }, 'Statistics'),
+          h('button', { class: 'pa-btn pa-btn--primary', type: 'button', onclick: () => share(guesses, status) }, 'Share result'),
+        ),
+      ),
+    );
+  }
+
+  function resultLine(guesses, status) {
+    return status === 'won' ? `${PRAISE[guesses.length - 1]}! Solved in ${guesses.length}.` : `The word was ${answer.toUpperCase()}.`;
+  }
+
+  async function share(guesses, status) {
+    const text = shareText(number, guesses, answer, status);
+    try {
+      if (navigator.share) await navigator.share({ text });
+      else {
+        await navigator.clipboard.writeText(text);
+        shell.toast('Result copied', { key: 'dw' });
+      }
+    } catch {
+      // cancelled
+    }
+  }
+
+  function openStats() {
+    if (document.querySelector('dialog[open]')) return;
+    const { guesses, status } = play();
+    const done = status !== 'playing';
+    const s = stats(playsOf(store), today);
+    const most = Math.max(1, ...s.distribution);
+    shell.sheet({
+      title: 'Statistics',
+      body: h(
+        'div',
+        { class: 'dw-statsheet' },
+        done && h('p', { class: 'dw-result__title' }, resultLine(guesses, status)),
         h(
           'div',
           { class: 'dw-stats' },
@@ -145,6 +176,7 @@ export function mount({ root, store, shell, today }) {
             ['Best streak', s.best],
           ].map(([label, value]) => h('div', { class: 'dw-stat' }, h('span', { class: 'dw-stat__value' }, String(value)), h('span', { class: 'dw-stat__label' }, label))),
         ),
+        h('h3', { class: 'dw-statsheet__head' }, 'Guesses needed'),
         h(
           'div',
           { class: 'dw-dist', 'aria-label': 'Guess distribution' },
@@ -157,9 +189,15 @@ export function mount({ root, store, shell, today }) {
             ),
           ),
         ),
-        h('div', { class: 'pa-row pa-row--between' }, h('span', { class: 'pa-muted' }, `Next word in ${untilMidnight()}`), h('button', { class: 'pa-btn pa-btn--primary', type: 'button', onclick: share }, 'Share result')),
+        done &&
+          h(
+            'div',
+            { class: 'pa-row pa-row--between' },
+            h('span', { class: 'pa-muted' }, `Next word in ${untilMidnight()}`),
+            h('button', { class: 'pa-btn pa-btn--primary', type: 'button', onclick: () => share(guesses, status) }, 'Share result'),
+          ),
       ),
-    );
+    });
   }
 
   // ---- input ----------------------------------------------------------------
@@ -195,7 +233,7 @@ export function mount({ root, store, shell, today }) {
         draw();
         live.textContent = evaluate(guesses.at(-1), answer).join(', ');
         if (status === 'won') bounce(guesses.length - 1);
-        if (status !== 'playing') after.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'nearest' });
+        if (status !== 'playing') setTimeout(() => alive && openStats(), reduce ? 0 : 900); // after the little jump
       },
       reduce ? 0 : 1700,
     );
@@ -230,6 +268,7 @@ export function mount({ root, store, shell, today }) {
   window.addEventListener('keydown', onKey);
 
   return () => {
+    alive = false;
     window.removeEventListener('keydown', onKey);
     unsubscribe();
     document.body.classList.remove('dw-contrast');

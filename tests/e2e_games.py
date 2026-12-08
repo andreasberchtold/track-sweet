@@ -41,6 +41,11 @@ def puzzle(day):
     return json.loads(out.stdout)
 
 
+def no_scroll(page):
+    over = page.evaluate("document.documentElement.scrollHeight - window.innerHeight")
+    assert over <= 0, f"the page scrolls by {over}px"
+
+
 def type_word(page, word):
     expect(page.locator(".dw-board")).to_have_attribute("aria-busy", "false")  # previous reveal done
     for letter in word:
@@ -63,6 +68,7 @@ def play_of(page, day, guesses=None):
 def main():
     today = puzzle(DAY)
     tomorrow = puzzle("2026-12-11")
+    third = puzzle("2026-12-12")
     server = subprocess.Popen(["node", str(ROOT / "scripts" / "serve.mjs"), str(PORT)], stdout=subprocess.DEVNULL)
     time.sleep(0.8)
     errors = []
@@ -117,15 +123,31 @@ def main():
             expect(page.locator(".dw-row").nth(0)).to_contain_text(wrong.upper())
             assert play_of(page, DAY)["guesses"] == [wrong]
 
-            # 6. Solve it: result, statistics, no keyboard.
+            # 6. Solve it: the statistics open in a panel; the keyboard makes room for a short result.
+            no_scroll(page)
             type_word(page, today["answer"])
             expect(page.locator(".dw-row").nth(1).locator(".dw-tile.is-correct")).to_have_count(5)
-            expect(page.locator(".dw-result__title")).to_have_text("Brilliant! Solved in 2.")
-            expect(page.locator(".dw-stat").nth(0)).to_contain_text("1")
-            expect(page.locator(".dw-stat").nth(1)).to_contain_text("100%")
+            stats = page.get_by_role("dialog", name="Statistics")
+            expect(stats).to_be_visible()
+            expect(stats.locator(".dw-result__title")).to_have_text("Brilliant! Solved in 2.")
+            expect(stats.locator(".dw-stat").nth(0)).to_contain_text("1")
+            expect(stats.locator(".dw-stat").nth(1)).to_contain_text("100%")
+            expect(stats.get_by_text("Next word in 14 h 0 min")).to_be_visible()
+            shot(page, "3-won-stats")
+            stats.get_by_role("button", name="Close").click()
+            expect(page.locator("dialog")).to_have_count(0)
             expect(page.locator(".dw-key")).to_have_count(0)
-            expect(page.get_by_text("Next word in 14 h 0 min")).to_be_visible()
-            shot(page, "3-won", full=True)
+            expect(page.locator(".dw-result__title")).to_have_text("Brilliant! Solved in 2.")
+            no_scroll(page)
+            shot(page, "3-won")
+            # Reopen from the result and from the chart button at the top.
+            page.locator(".dw-result").get_by_role("button", name="Statistics").click()
+            expect(stats).to_be_visible()
+            page.keyboard.press("Escape")
+            expect(page.locator("dialog")).to_have_count(0)
+            page.locator(".dw-statsbtn").click()
+            expect(stats).to_be_visible()
+            page.keyboard.press("Escape")
             play = play_of(page, DAY, 2)
             assert play["status"] == "won" and play["guesses"] == [wrong, today["answer"]], play
 
@@ -144,11 +166,14 @@ def main():
             for i, word in enumerate(tomorrow["others"][:6]):
                 type_word(page, word)
                 expect(page.locator(".dw-row").nth(i).locator(".dw-tile.is-absent")).to_have_count(5)
+            expect(stats.locator(".dw-result__title")).to_have_text(f"The word was {tomorrow['answer'].upper()}.")
+            expect(stats.locator(".dw-stat").nth(0)).to_contain_text("2")
+            expect(stats.locator(".dw-stat").nth(1)).to_contain_text("50%")
+            expect(stats.locator(".dw-stat").nth(2)).to_contain_text("0")
+            shot(page, "4-lost")
+            page.mouse.click(10, 10)  # a tap beside the panel closes it
+            expect(page.locator("dialog")).to_have_count(0)
             expect(page.locator(".dw-result__title")).to_have_text(f"The word was {tomorrow['answer'].upper()}.")
-            expect(page.locator(".dw-stat").nth(0)).to_contain_text("2")
-            expect(page.locator(".dw-stat").nth(1)).to_contain_text("50%")
-            expect(page.locator(".dw-stat").nth(2)).to_contain_text("0")
-            shot(page, "4-lost", full=True)
 
             # 9. Back from a game opened directly goes to the start screen, not off the app.
             page.get_by_role("link", name="All games").click()
@@ -174,7 +199,15 @@ def main():
             page.wait_for_timeout(200)
             bottom = page.evaluate("document.querySelector('.dw-keys').getBoundingClientRect().bottom")
             assert bottom <= 640, f"keyboard ends at {bottom}px on a 640px screen"
+            no_scroll(page)
             shot(page, "6-small")
+            # Finished on the small screen: still no scrolling.
+            type_word(page, third["answer"])
+            expect(page.get_by_role("dialog", name="Statistics")).to_be_visible()
+            shot(page, "6-small-stats")
+            page.keyboard.press("Escape")
+            no_scroll(page)
+            shot(page, "6-small-done")
             page.set_viewport_size({"width": 412, "height": 915})
 
             # 12. Dark mode look.
