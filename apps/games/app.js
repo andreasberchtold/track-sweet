@@ -6,6 +6,8 @@
 //   mount({ root, store, shell, today }) -> optional cleanup function
 //   summary({ store, today }) -> one line for its card ("Not played yet")
 // Its data goes in the "plays" collection, tagged with the game's id.
+// A big game can give its card line in a small separate module ("info"),
+// so the start screen does not load the whole game.
 
 import { startApp } from '../../core/shell.js';
 import { h, mount } from '../../core/dom.js';
@@ -17,6 +19,13 @@ const GAMES = [
     name: 'Daily Word',
     blurb: 'Guess the five-letter word of the day in six tries.',
     load: () => import('./daily-word/game.js'),
+  },
+  {
+    id: 'arena',
+    name: 'Arena',
+    blurb: 'Run through the woods while your mage fights on its own. Level up and last as long as you can.',
+    load: () => import('./arena/game.js'),
+    info: () => import('./arena/summary.js'),
   },
 ];
 
@@ -98,6 +107,11 @@ function mountApp({ root, store, shell }) {
     return loaded.get(game.id);
   }
 
+  /** The module that gives the card line: the small "info" one if the game has it. */
+  function infoOf(game) {
+    return loaded.get(game.id) ?? game.info?.() ?? moduleOf(game);
+  }
+
   function hub() {
     const list = h('ul', { class: 'gm-list' });
     for (const game of GAMES) {
@@ -108,14 +122,14 @@ function mountApp({ root, store, shell }) {
           null,
           h(
             'a',
-            { class: 'gm-card', href: `#${game.id}` },
+            { class: `gm-card gm-card--${game.id}`, href: `#${game.id}` },
             h('span', { class: 'gm-card__name' }, game.name),
             h('span', { class: 'gm-card__blurb' }, game.blurb),
             status,
           ),
         ),
       );
-      moduleOf(game).then((m) => (status.textContent = m.summary?.({ store, today: todayISO() }) ?? ''));
+      Promise.resolve(infoOf(game)).then((m) => (status.textContent = m.summary?.({ store, today: todayISO() }) ?? ''));
     }
     return list;
   }

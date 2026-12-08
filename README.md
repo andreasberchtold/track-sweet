@@ -31,6 +31,8 @@ apps/
   jobs/                Jobs: collect postings, judge them, track applications
   games/               Games: a start screen for small games
     daily-word/          a five-letter word to guess every day
+    arena/               3D: run around, the hero fights on its own
+    lib/three/           three.js (3D engine, MIT licence), copied in
   _template/           starting point for a new app
 scripts/
   serve.mjs            local web server for trying things out
@@ -287,10 +289,30 @@ dictionary (SCOWL, see `LICENSE-words.txt`) via
 `scripts/daily-word-lists.py`. To add an answer, add it to `ANSWERS`;
 appending keeps the earlier days unchanged.
 
+**Arena** (3D, the start of the RPG). A clearing in the woods seen from
+above. Steer the mage with WASD or the arrow keys (physical keys, so the
+same on QWERTZ), or drag anywhere on the game for a joystick under your
+finger. The mage attacks the nearest enemy in range by itself with magic
+bolts. Slimes come from the start, boars after 45 seconds, and both get
+tougher the longer the run lasts. Defeated enemies give experience; each
+level heals and gives more health, harder hits and faster attacks. Contact
+with an enemy costs health; at zero the run ends and the best level, kills
+and time are saved. Pause with the button, Esc or P; switching away pauses
+too.
+
+Arena is built from plain shapes in code (no model files): `logic.js` holds
+the rules and numbers (tested in Node), `models.js` the figures, `world.js`
+the scene, `input.js` the steering and `game.js` the loop and display. The
+start screen only loads `summary.js`, so the 3D engine (about 700 KB) is
+loaded when the game is opened. three.js r170 is in `apps/games/lib/three/`;
+to update it, replace `three.module.min.js` with the file of the same name
+from a newer release's `build/` folder.
+
 To add a game: create `apps/games/<id>/game.js` exporting
 `mount({ root, store, shell, today })` (may return a clean-up function) and
 `summary({ store, today })` (the line on its card), then add it to `GAMES`
-in `apps/games/app.js`. Bigger libraries (for example three.js for 3D) are
+in `apps/games/app.js` (with `info` pointing to a small module that only
+exports `summary`, if the game is big). Bigger libraries (for example three.js for 3D) are
 copied into the game's folder as an ES module file, since there is no build
 step.
 
@@ -350,11 +372,12 @@ reloads the app with fresh files. A copy served straight from the folder
 ## Testing
 
 ```
-npm test                          core, Drive backend, sign-in, versions, TMDB, SIMKL import, habits, jobs, jobs import helper, Daily Word (Node only)
+npm test                          core, Drive backend, sign-in, versions, TMDB, SIMKL import, habits, jobs, jobs import helper, Daily Word, Arena (Node only)
 python3 tests/e2e_movies.py       movie tracker in Chrome, demo mode
 python3 tests/e2e_habits.py       habit tracker in Chrome, demo mode
 python3 tests/e2e_jobs.py         jobs app in Chrome, demo mode
 python3 tests/e2e_games.py        games / Daily Word in Chrome, demo mode, fixed date
+python3 tests/e2e_arena.py        Arena (3D) in Chrome, demo mode
 python3 tests/e2e_drive_flow.py   sign-in and Drive flow in Chrome
 ```
 
