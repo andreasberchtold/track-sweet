@@ -1,20 +1,20 @@
 // Steering: WASD or arrow keys, or drag anywhere on the game (touch or
-// mouse) for a joystick that appears under the finger.
+// mouse) for a joystick that appears under the finger. Other keys are passed
+// to onCommand(code) (Esc, I, E, ...); it returns true when it used the key.
 
 import { keyDirection, stickDirection } from './logic.js';
 
 const STICK_MAX = 50; // pixels for full speed
 
-export function createInput({ surface, stickBase, stickKnob, onMenu }) {
+export function createInput({ surface, stickBase, stickKnob, onCommand }) {
   const pressed = new Set();
   let pointer = null; // { id, x, y, dx, dy }
 
   function onKeyDown(event) {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (document.querySelector('dialog[open]') || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
-    if (event.code === 'Escape' || event.code === 'KeyP' || event.code === 'KeyM') {
+    if (!/^(Arrow|Key[WASD]$)/.test(event.code) && onCommand(event.code, event)) {
       event.preventDefault();
-      onMenu();
       return;
     }
     if (/^(INPUT|BUTTON)$/.test(event.target.tagName) && /^(Enter|Space)$/.test(event.code)) return;

@@ -1,21 +1,27 @@
-// Arena: explore a forest from a safe clearing. Enemies wait in camps, harder
-// further out; they fight only when you come close or hit them, follow you
-// a limited distance and then walk home. The hero attacks the nearest enemy
-// in range on its own, with the equipped staff. Defeated enemies give
-// experience and gold and come back after a while; some drop new staffs.
-// Gold upgrades staffs in the menu. Progress and position are saved
-// ("plays", id "arena-save"); the menu can export, load and reset it.
+// Arena: an action RPG in five worlds. The hero attacks the nearest enemy in
+// range on its own; you steer. Enemies wait in camps and fight when you come
+// close or hit them. Each world's boss guards the gate to the next world.
+// Defeated enemies give experience and gold and sometimes equipment; gold
+// upgrades staffs and buys gear at the merchant.
 //
-// Rules: logic.js, weapons.js, save.js. Figures: models.js. Scene: world.js.
-// Steering: input.js. Menu: menu.js.
+// Only the world you are in is loaded: worlds/<id>.js is imported when you
+// travel there and the previous world's scene is freed.
+//
+// Rules: logic.js, stats.js, weapons.js, gear.js, save.js, worlds/index.js.
+// Figures: models.js and each world's file. Screens: herosheet.js (gear and
+// upgrades), shop.js (merchant), settings.js. Steering: input.js.
 
 import * as THREE from '../lib/three/three.module.min.js';
 import { h, mount as mountNodes } from '../../../core/dom.js';
 import { downloadJSON } from '../../../core/util.js';
 import {
   ATTACK_RANGE,
+  BOSS_RESPAWN,
   PLAYER_RADIUS,
   RESPAWN_TIME,
+  SAFE_RADIUS,
+  SLAM,
+  bossStats,
   campLayout,
   chainTargets,
   difficulty,
@@ -30,12 +36,19 @@ import {
   xpReward,
   xpToNext,
 } from './logic.js';
-import { WEAPONS, rollDrop, upgradeCost, weaponEffect } from './weapons.js';
+import { heroStats } from './stats.js';
+import { WEAPONS, rollDrop, upgradeCost } from './weapons.js';
+import { ITEMS, RARITIES, rollBossDrop, rollEnemyDrop, sellValue } from './gear.js';
 import { SAVE_ID, exportFile, newSave, normalizeSave } from './save.js';
-import { boar, bolt, campTimer, golem, healthBar, hero, levelLabel, lightning, slime, splashRing } from './models.js';
-import { buildWorld } from './world.js';
+import { BOSS_HOME, HOME_GATE, MERCHANT, NEXT_GATE, WORLDS, forestGates, isUnlocked, nextWorld, worldInfo, worldZones } from './worlds/index.js';
+import { bossArena, merchantStall, portalGate } from './worlds/common.js';
+import { DEFAULT_LOOK, bolt, campTimer, enemyShot, healthBar, hero, levelLabel, lightning, lootDrop, slamWarning, splashRing } from './models.js';
 import { createInput } from './input.js';
-import { renderMenu } from './menu.js';
+import { createMinimap } from './minimap.js';
+import { setSound, sfx } from './sfx.js';
+import { renderHeroSheet } from './herosheet.js';
+import { renderShop } from './shop.js';
+import { renderSettings } from './settings.js';
 import { summary } from './summary.js';
 
 export { summary };
@@ -45,6 +58,9 @@ const AUTOSAVE_EVERY = 20; // seconds
 const SHOW_LABEL_WITHIN = 13;
 const SHOW_TIMER_WITHIN = 22;
 const RESPAWN_CLEARANCE = 14; // enemies come back only when the hero is this far from their spot
+const ACTIVE_WITHIN = 40; // enemies further away are not updated or drawn
+const PICKUP_RADIUS = 1.6;
+const MAGNET_RADIUS = 4;
 
 export function mount({ root, store, leave }) {
   // ---- page -----------------------------------------------------------------
@@ -56,13 +72,21 @@ export function mount({ root, store, leave }) {
   const goldText = h('span');
   const weaponDot = h('span', { class: 'ar-weaponpill__dot' });
   const weaponText = h('span');
+  const worldText = h('span', { class: 'ar-worldname' });
+  const bossName = h('span', { class: 'ar-bossbar__name' });
+  const bossFill = h('span', { class: 'ar-bar__fill' });
+  const bossBar = h('div', { class: 'ar-bossbar', hidden: true }, bossName, h('div', { class: 'ar-bar ar-bar--boss' }, bossFill));
+  const mapCanvas = h('canvas', { class: 'ar-minimap', 'aria-hidden': 'true' });
   const floaters = h('div', { class: 'ar-floaters', 'aria-hidden': 'true' });
   const banner = h('div', { class: 'ar-banner', 'aria-live': 'polite' });
   const notice = h('div', { class: 'ar-notice', 'aria-live': 'polite' });
+  const interact = h('button', { class: 'ar-chip ar-chip--button ar-interact', type: 'button', hidden: true, onclick: () => openShop() }, 'Trade with the merchant');
   const hint = h('div', { class: 'ar-hint' }, matchMedia('(pointer: coarse)').matches ? 'Drag anywhere to move' : 'Move with WASD or the arrow keys, or drag');
+  const fade = h('div', { class: 'ar-fade' }, h('span', { class: 'ar-fade__text' }));
   const overlay = h('div', { class: 'ar-overlay', hidden: true });
   const stickKnob = h('span', { class: 'ar-stick__knob' });
   const stickBase = h('div', { class: 'ar-stick', hidden: true }, stickKnob);
+  const heroButton = h('button', { class: 'ar-chip ar-chip--button ar-herobtn', type: 'button', onclick: () => openHero() }, h('span', { class: 'ar-herobtn__icon' }), 'Hero');
   const hud = h(
     'div',
     { class: 'ar-hud' },
@@ -74,18 +98,25 @@ export function mount({ root, store, leave }) {
         'div',
         { class: 'ar-hud__right' },
         h('span', { class: 'ar-chip ar-gold', 'aria-label': 'Gold' }, h('span', { class: 'ar-gold__coin' }), goldText),
-        h('button', { class: 'ar-chip ar-chip--button ar-chip--icon', type: 'button', 'aria-label': 'Menu', onclick: () => openMenu() }, '☰'),
+        heroButton,
+        h('button', { class: 'ar-chip ar-chip--button ar-chip--icon', type: 'button', 'aria-label': 'Settings', onclick: () => openSettings() }, '⚙'),
       ),
     ),
     h(
       'div',
-      { class: 'ar-bars' },
-      h('div', { class: 'ar-bar ar-bar--hp', role: 'img', 'aria-label': 'Health' }, hpFill, hpText),
-      h('div', { class: 'ar-xprow' }, levelText, h('div', { class: 'ar-bar ar-bar--xp', role: 'img', 'aria-label': 'Experience' }, xpFill)),
+      { class: 'ar-hud__row ar-hud__row--top' },
+      h(
+        'div',
+        { class: 'ar-bars' },
+        h('div', { class: 'ar-bar ar-bar--hp', role: 'img', 'aria-label': 'Health' }, hpFill, hpText),
+        h('div', { class: 'ar-xprow' }, levelText, h('div', { class: 'ar-bar ar-bar--xp', role: 'img', 'aria-label': 'Experience' }, xpFill)),
+        worldText,
+      ),
+      mapCanvas,
     ),
   );
-  const weaponPill = h('button', { class: 'ar-chip ar-chip--button ar-weaponpill', type: 'button', onclick: () => openMenu() }, weaponDot, weaponText);
-  const frame = h('div', { class: 'ar-root' }, canvasHost, floaters, stickBase, hud, weaponPill, notice, banner, hint, overlay);
+  const weaponPill = h('button', { class: 'ar-chip ar-chip--button ar-weaponpill', type: 'button', onclick: () => openHero('staff') }, weaponDot, weaponText);
+  const frame = h('div', { class: 'ar-root' }, canvasHost, floaters, stickBase, hud, bossBar, weaponPill, interact, notice, banner, hint, overlay, fade);
   mountNodes(root, frame);
 
   // ---- 3D -------------------------------------------------------------------
@@ -109,11 +140,9 @@ export function mount({ root, store, leave }) {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   canvasHost.append(renderer.domElement);
 
-  const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 120);
-  const { sun, obstacles } = buildWorld(scene);
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 140);
   const player = hero();
-  scene.add(player.group);
+  const drawMap = createMinimap(mapCanvas);
 
   function resize() {
     const { width, height } = canvasHost.getBoundingClientRect();
@@ -127,56 +156,227 @@ export function mount({ root, store, leave }) {
   resizer.observe(canvasHost);
   resize();
 
-  const input = createInput({ surface: frame, stickBase, stickKnob, onMenu: () => (menuOpen ? closeMenu() : openMenu()) });
+  // ---- settings (kept apart from progress) -----------------------------------
+  const settings = {
+    get sound() {
+      return store.setting('arenaSound', true);
+    },
+    get map() {
+      return store.setting('arenaMap', true);
+    },
+  };
+  setSound(settings.sound);
+  mapCanvas.hidden = !settings.map;
+
+  const input = createInput({ surface: frame, stickBase, stickKnob, onCommand });
 
   // ---- state ----------------------------------------------------------------
   let save = normalizeSave(store.get('plays', SAVE_ID)) ?? newSave();
-  let menuOpen = false;
-  let dead = false;
+  let stats = heroStats(save);
+  let panel = null; // 'hero' | 'shop' | 'settings' | 'dead' while a screen is open
+  let loading = true;
   let moved = false;
   let cooldown = 0.6;
   let walk = 0;
   let sinceSave = 0;
   let changed = false;
-  const enemies = campLayout(obstacles).map(createEnemy);
-  const camps = createCampTimers();
+  let celebrateOnClose = null;
+  let cameraShift = 0; // moves the hero up the screen while the looks panel covers the bottom
+  let zoom = 1; // the camera pulls back during a boss fight
+  const cameraOffset = new THREE.Vector3();
+  let world = null; // { id, info, module, scene, sun, obstacles, update, gates, merchant, heroLight }
+  let enemies = [];
+  let boss = null;
+  let camps = [];
   const bolts = [];
+  const shots = [];
   const effects = [];
+  const loot = [];
+  const slams = [];
   const pops = [];
 
-  placeHero();
-
-  function placeHero() {
-    pushOut(save.player, PLAYER_RADIUS, obstacles);
-    player.group.position.set(save.player.x, 0, save.player.z);
-    camera.position.set(save.player.x, 0, save.player.z).add(CAMERA_OFFSET);
-    camera.lookAt(save.player.x, 0.8, save.player.z);
+  function refreshStats() {
+    stats = heroStats(save);
+    save.hp = Math.min(save.hp, stats.maxHp);
     showWeapon();
+    player.setLook(currentLook());
     updateHud();
   }
 
+  function currentLook() {
+    const look = { ...DEFAULT_LOOK, amulet: null };
+    for (const slot of ['hat', 'robe', 'boots', 'amulet']) {
+      const shown = save.looks[slot] ?? save.gear[slot];
+      if (shown === 'none') look[slot] = null;
+      else if (ITEMS[shown]) look[slot] = ITEMS[shown].look;
+    }
+    return look;
+  }
+
   function persist() {
-    store.put('plays', { id: SAVE_ID, game: 'arena', ...save, player: { ...save.player }, weapons: { ...save.weapons }, misses: { ...save.misses } });
+    store.put('plays', {
+      id: SAVE_ID,
+      game: 'arena',
+      ...save,
+      player: { ...save.player },
+      weapons: { ...save.weapons },
+      gear: { ...save.gear },
+      items: [...save.items],
+      looks: { ...save.looks },
+      bosses: { ...save.bosses },
+      misses: { ...save.misses },
+      bossMisses: { ...save.bossMisses },
+    });
     sinceSave = 0;
     changed = false;
+  }
+
+  // ---- worlds ---------------------------------------------------------------
+
+  /** Travel to a world: fade out, load its module, free the old scene, build the new one. */
+  async function loadWorld(id, arrival = null) {
+    loading = true;
+    input.clear();
+    const info = worldInfo(id);
+    fade.querySelector('.ar-fade__text').textContent = info.name;
+    fade.style.setProperty('--tint', info.color);
+    fade.classList.add('is-on');
+    await new Promise((r) => setTimeout(r, world ? 350 : 0));
+    const module = await info.load();
+    if (disposed) return;
+    unloadWorld();
+
+    const scene = new THREE.Scene();
+    const built = module.build(scene);
+    const obstacles = built.obstacles;
+    obstacles.push(...bossArena(scene, BOSS_HOME, module.look));
+    const gates = buildGates(scene, id, module.look, obstacles);
+    let merchant = null;
+    if (id === 'forest') {
+      merchant = merchantStall(MERCHANT);
+      scene.add(merchant.group, merchant.sign.sprite);
+      obstacles.push(...merchant.obstacles);
+    }
+    let heroLight = null;
+    if (built.heroLight) {
+      heroLight = new THREE.PointLight(built.heroLight, 18, 11, 1.6);
+      scene.add(heroLight);
+    }
+    scene.add(player.group);
+    world = { id, info, module, scene, sun: built.sun, obstacles, update: built.update, gates, merchant, heroLight };
+
+    // Enemies of this world, in their camps, and its boss.
+    const avoid = [{ ...BOSS_HOME, r: 12 }, { ...NEXT_GATE, r: 6 }, { ...HOME_GATE, r: 4 }];
+    const zones = worldZones(id, module.zoneKinds, SAFE_RADIUS);
+    enemies = campLayout(zones, module.kinds, obstacles, avoid, 11 + WORLDS.findIndex((w) => w.id === id) * 7).map((spot) => createEnemy(spot, module.kinds[spot.kind]));
+    boss = createEnemy({ id: 'boss', camp: 'boss', kind: module.boss.id, level: info.bossLevel, x: BOSS_HOME.x, z: BOSS_HOME.z }, module.boss, true);
+    enemies.push(boss);
+    camps = createCampTimers();
+
+    save.world = id;
+    if (arrival) save.player = { ...arrival };
+    pushOut(save.player, PLAYER_RADIUS, obstacles);
+    keepInWorld(save.player, PLAYER_RADIUS);
+    player.group.position.set(save.player.x, 0, save.player.z);
+    camera.position.set(save.player.x, 0, save.player.z).add(CAMERA_OFFSET);
+    camera.lookAt(save.player.x, 0.8, save.player.z);
+    worldText.textContent = info.name;
+    worldText.style.color = info.color;
+    refreshStats();
+    persist();
+    loading = false;
+    last = performance.now();
+    fade.classList.remove('is-on');
+    if (arrival) showBanner(info.name);
+  }
+
+  function unloadWorld() {
+    for (const list of [bolts, shots, effects, loot, slams]) {
+      for (const x of list) dispose(x.mesh ?? x.group);
+      list.length = 0;
+    }
+    floaters.replaceChildren();
+    pops.length = 0;
+    if (!world) return;
+    world.scene.remove(player.group);
+    dispose(world.scene);
+    world = null;
+    enemies = [];
+    boss = null;
+    camps = [];
+  }
+
+  function buildGates(scene, id, look, obstacles) {
+    const gates = [];
+    const add = (spec) => {
+      const gate = portalGate({ ...spec, stone: look.stone });
+      scene.add(gate.group, gate.sign.sprite);
+      obstacles.push(...gate.obstacles);
+      // Keep the gate object itself: its "open" changes when a boss falls.
+      Object.assign(gate, { x: spec.x, z: spec.z, to: spec.to, colour: spec.colour });
+      gates.push(gate);
+    };
+    const next = nextWorld(id);
+    if (next) {
+      add({ x: NEXT_GATE.x, z: NEXT_GATE.z, facing: 0, to: next.id, colour: next.color, title: next.name, line: gateLine(next.id), open: isUnlocked(next.id, save.bosses) });
+    }
+    if (id === 'forest') {
+      for (const g of forestGates()) {
+        const w = worldInfo(g.world);
+        add({ x: g.x, z: g.z, facing: Math.atan2(g.x, g.z), to: w.id, colour: w.color, title: w.name, line: gateLine(w.id), open: isUnlocked(w.id, save.bosses) });
+      }
+    } else {
+      const home = worldInfo('forest');
+      add({ x: HOME_GATE.x, z: HOME_GATE.z, facing: Math.atan2(HOME_GATE.x, HOME_GATE.z), to: 'forest', colour: home.color, title: home.name, line: 'Home: the merchant and all gates', open: true });
+    }
+    return gates;
+  }
+
+  function gateLine(id) {
+    const w = worldInfo(id);
+    if (isUnlocked(id, save.bosses)) return `Levels ${w.levels[0]} to ${w.levels[1]}`;
+    const before = WORLDS[WORLDS.indexOf(w) - 1];
+    return `Defeat ${before.boss.replace(/^The /, 'the ')} to open`;
+  }
+
+  /** Where the hero comes out: in the forest, in front of the gate of the world left; elsewhere in the clearing. */
+  function arrivalIn(to, from) {
+    if (to === 'forest') {
+      const g = forestGates().find((x) => x.world === from);
+      if (g) return { x: g.x * 0.62, z: g.z * 0.62, facing: Math.atan2(g.x, g.z) + Math.PI };
+      return { x: 0, z: 0, facing: Math.PI };
+    }
+    return { x: -1.5, z: 1.5, facing: Math.PI };
+  }
+
+  function checkGates() {
+    for (const gate of world.gates) {
+      if (!gate.open) continue;
+      if (Math.hypot(save.player.x - gate.x, save.player.z - gate.z) < 0.95) {
+        sfx.portal();
+        loadWorld(gate.to, arrivalIn(gate.to, world.id));
+        return;
+      }
+    }
   }
 
   // ---- loop -----------------------------------------------------------------
   let last = performance.now();
   let raf = requestAnimationFrame(loop);
+  let frameCount = 0;
+  let disposed = false;
   const tmp = new THREE.Vector3();
 
   function loop(now) {
     raf = requestAnimationFrame(loop);
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    if (!menuOpen && !dead) update(dt);
+    if (!world) return;
+    if (!panel && !loading) update(dt);
     render(dt);
   }
 
   function update(dt) {
-    const stats = playerStats(save.level);
-    const effect = weaponEffect(save.equipped, save.weapons[save.equipped]);
     const me = save.player;
     save.playTime += dt;
     sinceSave += dt;
@@ -192,27 +392,61 @@ export function mount({ root, store, leave }) {
       }
       me.x += dir.x * stats.speed * dt;
       me.z += dir.z * stats.speed * dt;
-      pushOut(me, PLAYER_RADIUS, obstacles);
+      pushOut(me, PLAYER_RADIUS, world.obstacles);
       keepInWorld(me, PLAYER_RADIUS);
       me.facing = turnTowards(me.facing, Math.atan2(dir.x, dir.z), dt * 12);
       walk += dt * 10 * Math.hypot(dir.x, dir.z);
       changed = true;
+      checkGates();
+      if (loading) return;
     }
     save.hp = Math.min(stats.maxHp, save.hp + stats.regen * dt);
 
     // Attack whatever is nearest and in range.
     cooldown -= dt;
-    const targets = nearestN(me, enemies, ATTACK_RANGE, effect.targets);
+    const targets = nearestN(me, enemies, ATTACK_RANGE, stats.targets);
     if (targets.length && cooldown <= 0) {
-      cooldown = effect.cooldown * stats.haste;
-      attack(targets, Math.max(1, Math.round(stats.damage * effect.damage)), effect);
+      cooldown = stats.cooldown;
+      attack(targets);
     }
     if (targets.length && !moving) me.facing = turnTowards(me.facing, Math.atan2(targets[0].x - me.x, targets[0].z - me.z), dt * 10);
 
     for (const e of enemies) updateEnemy(e, dt);
     separate();
+    updateBolts(dt);
+    updateShots(dt);
+    updateSlams(dt);
+    updateLoot(dt);
 
-    // Bolts fly to their target (or to where it was).
+    // The merchant: a button when close enough.
+    const nearMerchant = world.merchant && Math.hypot(me.x - MERCHANT.x, me.z - MERCHANT.z) < 3.3;
+    interact.hidden = !nearMerchant;
+    updateHud();
+  }
+
+  // ---- attacks --------------------------------------------------------------
+
+  function attack(targets) {
+    const colour = WEAPONS[save.equipped].color;
+    player.staff.rotation.x = -0.6; // a little swing, eased back in render()
+    const from = player.orb.getWorldPosition(new THREE.Vector3());
+    if (stats.chains) {
+      const chain = chainTargets(targets[0], enemies, stats.chains, stats.chainRange);
+      const line = lightning([from, ...chain.map((e) => new THREE.Vector3(e.x, 0.8, e.z))], colour);
+      world.scene.add(line);
+      effects.push({ mesh: line, age: 0, life: 0.18, kind: 'line' });
+      chain.forEach((e, i) => hitEnemy(e, Math.max(1, Math.round(stats.hit * stats.falloff ** i))));
+      return;
+    }
+    for (const target of targets) {
+      const mesh = bolt(colour, stats.splash ? 1.5 : 1);
+      mesh.position.copy(from);
+      world.scene.add(mesh);
+      bolts.push({ mesh, target, damage: stats.hit, splash: stats.splash, speed: stats.splash ? 14 : 18, aim: new THREE.Vector3(target.x, 0.6, target.z) });
+    }
+  }
+
+  function updateBolts(dt) {
     for (const b of [...bolts]) {
       if (b.target.hp > 0) b.aim.set(b.target.x, 0.6, b.target.z);
       tmp.subVectors(b.aim, b.mesh.position);
@@ -220,37 +454,10 @@ export function mount({ root, store, leave }) {
       const step = b.speed * dt;
       if (d <= step + (b.target.hp > 0 ? b.target.radius * 0.6 : 0.1)) {
         land(b);
-        scene.remove(b.mesh);
-        dispose(b.mesh);
-        bolts.splice(bolts.indexOf(b), 1);
+        remove(bolts, b);
       } else {
         b.mesh.position.addScaledVector(tmp, step / d);
       }
-    }
-    updateHud();
-  }
-
-  // ---- attacks --------------------------------------------------------------
-
-  function attack(targets, damage, effect) {
-    const colour = WEAPONS[save.equipped].color;
-    player.staff.rotation.x = -0.6; // a little swing, eased back in render()
-    const from = player.orb.getWorldPosition(new THREE.Vector3());
-    if (effect.chains) {
-      // Lightning: instant, jumps from enemy to enemy.
-      const chain = chainTargets(targets[0], enemies, effect.chains, effect.chainRange);
-      const points = [from, ...chain.map((e) => new THREE.Vector3(e.x, 0.8, e.z))];
-      const line = lightning(points, colour);
-      scene.add(line);
-      effects.push({ mesh: line, age: 0, life: 0.18, kind: 'line' });
-      chain.forEach((e, i) => hitEnemy(e, Math.max(1, Math.round(damage * effect.falloff ** i))));
-      return;
-    }
-    for (const target of targets) {
-      const mesh = bolt(colour, effect.splash ? 1.5 : 1);
-      mesh.position.copy(from);
-      scene.add(mesh);
-      bolts.push({ mesh, target, damage, splash: effect.splash, speed: effect.splash ? 14 : 18, aim: new THREE.Vector3(target.x, 0.6, target.z) });
     }
   }
 
@@ -259,13 +466,17 @@ export function mount({ root, store, leave }) {
     if (b.target.hp > 0) hitEnemy(b.target, b.damage);
     if (b.splash) {
       for (const e of within(where, enemies, b.splash.radius)) if (e !== b.target) hitEnemy(e, Math.max(1, Math.round(b.damage * b.splash.share)));
-      const ring = splashRing(WEAPONS[save.equipped].color, b.splash.radius);
-      ring.position.x = where.x;
-      ring.position.z = where.z;
-      ring.scale.setScalar(0.3);
-      scene.add(ring);
-      effects.push({ mesh: ring, age: 0, life: 0.35, kind: 'ring' });
+      addRing(where, WEAPONS[save.equipped].color, b.splash.radius, 0.35);
     }
+  }
+
+  function addRing(where, colour, radius, life) {
+    const ring = splashRing(colour, radius);
+    ring.position.x = where.x;
+    ring.position.z = where.z;
+    ring.scale.setScalar(0.3);
+    world.scene.add(ring);
+    effects.push({ mesh: ring, age: 0, life, kind: 'ring' });
   }
 
   function hitEnemy(e, damage) {
@@ -289,101 +500,179 @@ export function mount({ root, store, leave }) {
     e.hp = 0;
     e.state = 'dead';
     e.dying = 0.0001;
-    e.respawnIn = RESPAWN_TIME;
+    e.respawnIn = e.boss ? BOSS_RESPAWN : RESPAWN_TIME;
     e.bar.group.visible = e.label.sprite.visible = false;
     save.kills += 1;
-    const gold = goldReward(e.kind, e.level);
+    const gold = goldReward(e, e.level, Math.random, stats.luck, e.boss);
     save.gold += gold;
     pop(`+${gold}`, e.x, e.height - 0.5, e.z, 'ar-pop--gold');
-    gainXp(xpReward(e.kind, e.level, save.level));
-    const drop = rollDrop(e.kind, save.weapons, save.misses);
-    save.misses = drop.misses;
-    if (drop.weapon) found(drop.weapon);
+    sfx.coins();
+    gainXp(xpReward(e, e.level, save.level, e.boss));
+    if (e.boss) {
+      bossDefeated(e);
+    } else {
+      const drop = rollDrop(e.kindId, save.weapons, save.misses);
+      save.misses = drop.misses;
+      if (drop.weapon) foundStaff(drop.weapon);
+      const item = rollEnemyDrop(world.id, { heavy: e.heavy, luck: stats.luck });
+      if (item) dropLoot(item, e.x, e.z);
+    }
     changed = true;
+  }
+
+  function bossDefeated(e) {
+    const first = !save.bosses[world.id];
+    save.bosses[world.id] = (save.bosses[world.id] ?? 0) + 1;
+    const drop = rollBossDrop(world.id, save.bossMisses[world.id] ?? 0);
+    save.bossMisses[world.id] = drop.misses;
+    drop.items.forEach((id, i) => dropLoot(id, e.x + (i - 0.5) * 1.6, e.z + 1));
+    bossBar.hidden = true;
+    sfx.victory();
+    const next = nextWorld(world.id);
+    if (first && next) {
+      for (const g of world.gates) if (g.to === next.id) g.setOpen(true, gateLine(next.id));
+      showBanner(`${e.name} defeated!`);
+      setTimeout(() => showNotice(h('span', null, `The gate to the ${next.name} is open.`)), 1800);
+    } else {
+      showBanner(first ? `${e.name} defeated! You have beaten the last boss.` : `${e.name} defeated!`);
+    }
+    persist();
   }
 
   function gainXp(amount) {
     save.xp += amount;
     let up = false;
-    while (save.xp >= xpToNext(save.level)) {
+    while (save.xp >= xpToNext(save.level) && save.level < 50) {
       save.xp -= xpToNext(save.level);
       save.level += 1;
       up = true;
     }
     if (up) {
-      save.hp = playerStats(save.level).maxHp;
+      refreshStats();
+      save.hp = stats.maxHp;
       showBanner(`Level ${save.level}`);
+      sfx.levelUp();
       for (const e of enemies) e.rated = null; // level colours change
       persist();
     }
   }
 
-  function found(id) {
+  // ---- loot -----------------------------------------------------------------
+
+  function dropLoot(id, x, z) {
+    const item = ITEMS[id];
+    const drop = lootDrop(RARITIES[item.rarity].color);
+    drop.group.position.set(x, 0, z);
+    world.scene.add(drop.group);
+    loot.push({ id, x, z, group: drop.group, item: drop.item, age: 0 });
+  }
+
+  function updateLoot(dt) {
+    const me = save.player;
+    for (const l of [...loot]) {
+      l.age += dt;
+      l.item.rotation.y += dt * 2;
+      l.item.position.y = 0.6 + Math.sin(l.age * 3) * 0.12;
+      const d = Math.hypot(me.x - l.x, me.z - l.z);
+      if (d < MAGNET_RADIUS && l.age > 0.4) {
+        const k = Math.min(1, (dt * 8) / Math.max(d, 0.01));
+        l.x += (me.x - l.x) * k;
+        l.z += (me.z - l.z) * k;
+        l.group.position.set(l.x, 0, l.z);
+      }
+      if (d < PICKUP_RADIUS && l.age > 0.4) {
+        pickUp(l.id);
+        remove(loot, l);
+      } else if (l.age > 120) {
+        remove(loot, l);
+      }
+    }
+  }
+
+  function pickUp(id) {
+    const item = ITEMS[id];
+    if (save.items.includes(id)) {
+      const value = sellValue(id);
+      save.gold += value;
+      pop(`${item.name}: sold for ${value}`, save.player.x, 2.6, save.player.z, 'ar-pop--gold');
+      sfx.coins();
+    } else {
+      save.items.push(id);
+      sfx.pickup(item.rarity !== 'common');
+      if (item.rarity === 'epic' || item.rarity === 'legendary') showBanner(`${RARITIES[item.rarity].name}: ${item.name}`);
+      showNotice(
+        h('span', { class: 'ar-notice__dot', style: { background: RARITIES[item.rarity].color } }),
+        h('span', null, item.name),
+        h('button', { class: 'ar-btn ar-btn--small ar-btn--primary', type: 'button', onclick: () => openHero(item.slot, id) }, 'Look'),
+      );
+    }
+    persist();
+  }
+
+  function foundStaff(id) {
     save.weapons[id] = 0;
     persist();
     showBanner(`Found: ${WEAPONS[id].name}`);
-    mountNodes(
-      notice,
+    sfx.pickup(true);
+    showNotice(
+      h('span', { class: 'ar-notice__dot', style: { background: WEAPONS[id].color } }),
+      h('span', null, `${WEAPONS[id].name} found`),
       h(
-        'div',
-        { class: 'ar-notice__card' },
-        h('span', { class: 'ar-weaponpill__dot', style: { background: WEAPONS[id].color } }),
-        h('span', null, `${WEAPONS[id].name} found`),
-        h(
-          'button',
-          {
-            class: 'ar-btn ar-btn--small ar-btn--primary',
-            type: 'button',
-            onclick: () => {
-              equip(id);
-              notice.replaceChildren();
-            },
+        'button',
+        {
+          class: 'ar-btn ar-btn--small ar-btn--primary',
+          type: 'button',
+          onclick: () => {
+            equipStaff(id);
+            notice.replaceChildren();
           },
-          'Equip',
-        ),
+        },
+        'Equip',
       ),
     );
-    clearTimeout(found.timer);
-    found.timer = setTimeout(() => notice.replaceChildren(), 8000);
   }
 
-  function equip(id) {
-    if (save.weapons[id] === undefined) return;
-    save.equipped = id;
-    showWeapon();
-    persist();
+  function showNotice(...children) {
+    mountNodes(notice, h('div', { class: 'ar-notice__card' }, ...children));
+    clearTimeout(showNotice.timer);
+    showNotice.timer = setTimeout(() => notice.replaceChildren(), 8000);
   }
 
   // ---- enemies --------------------------------------------------------------
 
-  function createEnemy(spot) {
-    const stats = enemyStats(spot.kind, spot.level);
-    const model = spot.kind === 'boar' ? boar() : spot.kind === 'golem' ? golem() : slime(spot.level <= 3 ? '#7fcf5a' : '#4fb3a9');
-    const bar = healthBar(spot.kind === 'slime' ? 0.9 : 1.3);
+  function createEnemy(spot, kind, isBoss = false) {
+    const stats = isBoss ? bossStats(kind, spot.level) : enemyStats(kind, spot.level);
+    const model = kind.model();
+    const holder = new THREE.Group();
+    holder.add(model.group);
+    const bar = healthBar(isBoss ? 2.2 : kind.heavy ? 1.3 : 0.9);
     const label = levelLabel();
-    const height = { slime: 1.3, boar: 1.75, golem: 2.75 }[spot.kind];
-    model.group.position.set(spot.x, 0, spot.z);
-    model.group.rotation.y = Math.random() * Math.PI * 2;
-    scene.add(model.group, bar.group, label.sprite);
+    holder.position.set(spot.x, 0, spot.z);
+    holder.rotation.y = isBoss ? 0 : Math.random() * Math.PI * 2;
+    world.scene.add(holder, bar.group, label.sprite);
     return {
       ...stats,
+      kindId: spot.kind,
       id: spot.id,
       camp: spot.camp,
+      boss: isBoss,
       homeX: spot.x,
       homeZ: spot.z,
       x: spot.x,
       z: spot.z,
+      holder,
       model,
       bar,
       label,
-      height,
       state: 'idle',
       hitIn: 0.6,
+      shootIn: 1,
+      slamIn: SLAM.every,
       flash: 0,
       dying: 0,
       respawnIn: 0,
       bob: Math.random() * 6,
-      facing: model.group.rotation.y,
+      facing: holder.rotation.y,
       age: 1,
       rated: null,
     };
@@ -394,21 +683,21 @@ export function mount({ root, store, leave }) {
     if (e.state === 'dead') {
       if (e.dying) e.dying += dt;
       e.respawnIn -= dt;
-      // Comes back at home, but not right in front of the hero.
       if (e.respawnIn <= 0 && Math.hypot(me.x - e.homeX, me.z - e.homeZ) > RESPAWN_CLEARANCE) {
-        Object.assign(e, { x: e.homeX, z: e.homeZ, hp: e.maxHp, state: 'idle', dying: 0, age: 0, hitIn: 0.6 });
+        Object.assign(e, { x: e.homeX, z: e.homeZ, hp: e.maxHp, state: 'idle', dying: 0, age: 0, hitIn: 0.6, slamIn: SLAM.every });
       }
       return;
     }
+    const d = distance(e, me);
+    if (e.state === 'idle' && d > ACTIVE_WITHIN) return;
     e.flash = Math.max(0, e.flash - dt);
     e.hitIn -= dt;
-    const d = distance(e, me);
     const fromHome = Math.hypot(e.x - e.homeX, e.z - e.homeZ);
 
     if (e.state === 'idle') {
       if (d < e.aggro) provoke(e);
       else {
-        e.bob += dt * 2; // breathing in place
+        e.bob += dt * 2;
         return;
       }
     }
@@ -416,15 +705,36 @@ export function mount({ root, store, leave }) {
 
     if (e.state === 'chase') {
       const reach = e.radius + PLAYER_RADIUS;
-      if (d > reach) step(e, me.x, me.z, Math.min(e.speed * dt, d - reach));
-      else if (e.hitIn <= 0) {
+      const keepAway = e.ranged ? e.ranged.range * 0.85 : 0;
+      if (d > Math.max(reach, keepAway)) step(e, me.x, me.z, Math.min(e.speed * dt, d - Math.max(reach, keepAway)));
+      else if (!e.ranged && e.hitIn <= 0) {
         e.hitIn = e.hitEvery;
         hurtPlayer(e.damage);
+      }
+      if (e.ranged) {
+        e.shootIn -= dt;
+        if (e.shootIn <= 0 && d < e.ranged.range + 1) {
+          e.shootIn = e.ranged.every;
+          shoot(e);
+        }
+        if (d <= reach && e.hitIn <= 0) {
+          e.hitIn = e.hitEvery;
+          hurtPlayer(e.damage);
+        }
+      }
+      if (e.boss) {
+        e.slamIn -= dt;
+        if (e.slamIn <= 0) {
+          e.slamIn = SLAM.every;
+          startSlam(e);
+        }
+        bossBar.hidden = false;
       }
       e.facing = Math.atan2(me.x - e.x, me.z - e.z);
     } else if (e.state === 'return') {
       // Walks home and heals on the way; ignores the hero until it is back.
       e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.25 * dt);
+      if (e.boss) bossBar.hidden = true;
       if (fromHome < 0.3) {
         e.state = 'idle';
         e.hp = e.maxHp;
@@ -433,9 +743,9 @@ export function mount({ root, store, leave }) {
         e.facing = Math.atan2(e.homeX - e.x, e.homeZ - e.z);
       }
     }
-    pushOut(e, e.radius, obstacles);
+    pushOut(e, e.radius, world.obstacles);
     keepInWorld(e, e.radius);
-    e.bob += dt * (e.kind === 'slime' ? 7 : 9);
+    e.bob += dt * 8;
   }
 
   function step(e, tx, tz, amount) {
@@ -453,13 +763,70 @@ export function mount({ root, store, leave }) {
         if (a === b || b.state === 'dead') continue;
         const dx = b.x - a.x;
         const dz = b.z - a.z;
+        if (Math.abs(dx) > 3 || Math.abs(dz) > 3) continue;
         const d = Math.hypot(dx, dz);
         const min = (a.radius + b.radius) * 0.95;
         if (d < min && d > 1e-6) {
-          const push = min - d;
-          a.x -= (dx / d) * push * (b.state === 'idle' ? 1 : 0.5);
-          a.z -= (dz / d) * push * (b.state === 'idle' ? 1 : 0.5);
+          const push = (min - d) * (b.state === 'idle' ? 1 : 0.5);
+          a.x -= (dx / d) * push;
+          a.z -= (dz / d) * push;
         }
+      }
+    }
+  }
+
+  // Enemy shots fly straight at where the hero was: keep moving to dodge them.
+  function shoot(e) {
+    const r = e.ranged;
+    const mesh = enemyShot(r.colour, r.size);
+    const y = e.height * 0.55 * (e.boss ? 0.7 : 1);
+    mesh.position.set(e.x, y, e.z);
+    world.scene.add(mesh);
+    const dx = save.player.x - e.x;
+    const dz = save.player.z - e.z;
+    const d = Math.hypot(dx, dz) || 1;
+    shots.push({ mesh, vx: (dx / d) * r.speed, vz: (dz / d) * r.speed, left: (r.range + 3) / r.speed, damage: Math.round(e.damage * (e.boss ? 0.8 : 1)) });
+  }
+
+  function updateShots(dt) {
+    const me = save.player;
+    for (const s of [...shots]) {
+      s.left -= dt;
+      s.mesh.position.x += s.vx * dt;
+      s.mesh.position.z += s.vz * dt;
+      s.mesh.rotation.y += dt * 6;
+      const p = s.mesh.position;
+      if (Math.hypot(p.x - me.x, p.z - me.z) < PLAYER_RADIUS + 0.25) {
+        hurtPlayer(s.damage);
+        remove(shots, s);
+      } else if (s.left <= 0 || world.obstacles.some((o) => Math.abs(o.x - p.x) < o.r && Math.abs(o.z - p.z) < o.r)) {
+        remove(shots, s);
+      }
+    }
+  }
+
+  // A boss's slam: a red circle where the hero stands fills up, then hits.
+  function startSlam(e) {
+    const warn = slamWarning(SLAM.radius);
+    warn.group.position.set(save.player.x, 0, save.player.z);
+    world.scene.add(warn.group);
+    slams.push({ group: warn.group, fill: warn.fill, x: save.player.x, z: save.player.z, age: 0, damage: e.slamDamage, colour: world.module.look.flame });
+  }
+
+  function updateSlams(dt) {
+    for (const s of [...slams]) {
+      s.age += dt;
+      const t = Math.min(1, s.age / SLAM.warn);
+      s.fill.scale.setScalar(Math.max(0.01, t));
+      s.fill.material.opacity = 0.2 + t * 0.3;
+      if (s.age >= SLAM.warn) {
+        if (Math.hypot(save.player.x - s.x, save.player.z - s.z) < SLAM.radius + PLAYER_RADIUS * 0.5) hurtPlayer(s.damage);
+        addRing(s, s.colour, SLAM.radius * 1.2, 0.45);
+        sfx.slam();
+        frame.classList.remove('is-shaking');
+        void frame.offsetWidth;
+        frame.classList.add('is-shaking');
+        remove(slams, s);
       }
     }
   }
@@ -467,8 +834,10 @@ export function mount({ root, store, leave }) {
   // ---- the hero gets hurt ---------------------------------------------------
 
   function hurtPlayer(damage) {
+    if (panel || loading) return;
     save.hp -= damage;
     pop(`-${damage}`, save.player.x, 2.3, save.player.z, 'ar-pop--hurt');
+    sfx.hurt();
     frame.classList.remove('is-hurt');
     void frame.offsetWidth;
     frame.classList.add('is-hurt');
@@ -477,7 +846,7 @@ export function mount({ root, store, leave }) {
 
   function defeated() {
     save.hp = 0;
-    dead = true;
+    panel = 'dead';
     input.clear();
     mountNodes(
       overlay,
@@ -494,56 +863,150 @@ export function mount({ root, store, leave }) {
   }
 
   function revive() {
-    dead = false;
-    overlay.hidden = true;
-    save.hp = playerStats(save.level).maxHp;
-    save.player = { x: 0, z: 0, facing: 0 };
+    closePanel();
+    save.hp = stats.maxHp;
+    save.player = { x: 0, z: 0, facing: Math.PI };
     for (const e of enemies) if (e.state === 'chase') e.state = 'return';
-    placeHero();
+    for (const s of [...slams]) remove(slams, s);
+    for (const s of [...shots]) remove(shots, s);
+    bossBar.hidden = true;
+    camera.position.set(0, 0, 0).add(CAMERA_OFFSET);
     persist();
   }
 
-  // ---- menu -----------------------------------------------------------------
+  // ---- screens --------------------------------------------------------------
 
-  const fullscreenSupported = Boolean(document.fullscreenEnabled);
+  function onCommand(code) {
+    if (code === 'Escape') {
+      if (panel && panel !== 'dead') closePanel();
+      else if (!panel) openSettings();
+      return true;
+    }
+    if (panel) return false;
+    if (code === 'KeyP') return openSettings(), true;
+    if (code === 'KeyI' || code === 'KeyH') return openHero(), true;
+    if (code === 'KeyE' && !interact.hidden) return openShop(), true;
+    return false;
+  }
 
-  function openMenu(message) {
-    if (dead) return;
-    menuOpen = true;
+  function openPanel(name) {
+    if (loading || panel === 'dead') return false;
+    panel = name;
     input.clear();
-    renderMenu(overlay, {
+    overlay.hidden = false;
+    return true;
+  }
+
+  function closePanel() {
+    panel = null;
+    cameraShift = 0;
+    overlay.classList.remove('is-docked');
+    overlay.hidden = true;
+    overlay.replaceChildren();
+    last = performance.now();
+    if (celebrateOnClose) {
+      celebrate(celebrateOnClose);
+      celebrateOnClose = null;
+    }
+  }
+
+  function openHero(slot = null, highlight = null) {
+    if (!panel && !openPanel('hero')) return;
+    panel = 'hero';
+    renderHeroSheet(overlay, {
       save,
-      message,
-      fullscreen: { supported: fullscreenSupported, active: Boolean(document.fullscreenElement) },
+      slot,
+      highlight,
       actions: {
-        onContinue: closeMenu,
-        onEquip: (id) => {
-          equip(id);
-          openMenu();
-        },
-        onUpgrade: (id) => {
-          const cost = upgradeCost(save.weapons[id]);
-          if (cost === null || save.gold < cost) return;
-          save.gold -= cost;
-          save.weapons[id] += 1;
-          showWeapon();
+        close: closePanel,
+        equip(slotName, id) {
+          if (id === null) delete save.gear[slotName];
+          else if (save.items.includes(id)) save.gear[slotName] = id;
+          refreshStats();
           persist();
-          openMenu(`${WEAPONS[id].name} is now +${save.weapons[id]}.`);
         },
-        onFullscreen: async () => {
+        equipStaff,
+        upgrade(staff) {
+          const cost = save.weapons[staff] === undefined ? null : upgradeCost(save.weapons[staff]);
+          if (cost === null || save.gold < cost) return false;
+          save.gold -= cost;
+          save.weapons[staff] += 1;
+          refreshStats();
+          persist();
+          sfx.upgrade();
+          celebrateOnClose = staff;
+          return true;
+        },
+      },
+    });
+  }
+
+  function openShop() {
+    if (!openPanel('shop')) return;
+    renderShop(overlay, {
+      save,
+      actions: {
+        close: closePanel,
+        buy(id, price) {
+          if (save.items.includes(id) || save.gold < price) return false;
+          save.gold -= price;
+          save.items.push(id);
+          sfx.coins();
+          persist();
+          updateHud();
+          return true;
+        },
+        setLook(slot, id) {
+          if (id === null) delete save.looks[slot];
+          else save.looks[slot] = id;
+          player.setLook(currentLook());
+          persist();
+        },
+        equip(slot, id) {
+          save.gear[slot] = id;
+          refreshStats();
+          persist();
+        },
+        preview(on) {
+          cameraShift = on ? 4.2 : 0;
+        },
+      },
+    });
+  }
+
+  function openSettings(message) {
+    if (!panel && !openPanel('settings')) return;
+    panel = 'settings';
+    renderSettings(overlay, {
+      message,
+      settings: { sound: settings.sound, map: settings.map },
+      fullscreen: { supported: Boolean(document.fullscreenEnabled), active: Boolean(document.fullscreenElement) },
+      actions: {
+        close: closePanel,
+        setSound(on) {
+          store.setSetting('arenaSound', on);
+          setSound(on);
+          openSettings();
+        },
+        setMap(on) {
+          store.setSetting('arenaMap', on);
+          mapCanvas.hidden = !on;
+          openSettings();
+        },
+        async fullscreen() {
           try {
             if (document.fullscreenElement) await document.exitFullscreen();
             else await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
           } catch {
             // refused by the browser
           }
-          openMenu();
+          openSettings();
         },
-        onExport: () => {
+        exportSave() {
           persist();
           downloadJSON(`arena-level-${save.level}-${new Date().toISOString().slice(0, 10)}.json`, exportFile(save));
         },
-        onImport: async (file) => {
+        async importSave(file) {
           let loaded = null;
           try {
             loaded = normalizeSave(JSON.parse(await file.text()));
@@ -551,41 +1014,47 @@ export function mount({ root, store, leave }) {
             loaded = null;
           }
           if (!loaded) {
-            openMenu('That file is not an Arena savegame.');
+            openSettings('That file is not an Arena savegame.');
             return;
           }
-          loadSave(loaded);
-          openMenu(`Savegame loaded: level ${save.level}.`);
+          await replaceSave(loaded);
+          openSettings(`Savegame loaded: level ${save.level} in the ${worldInfo(save.world).name}.`);
         },
-        onReset: () => {
-          loadSave(newSave());
-          openMenu('Progress reset. A fresh start in the clearing.');
+        async reset() {
+          await replaceSave(newSave());
+          openSettings('Progress reset. A fresh start in the forest.');
         },
-        onLeave: () => exit(),
+        leave: () => exit(),
       },
     });
+  }
+
+  async function replaceSave(next) {
+    save = next;
+    stats = heroStats(save);
+    save.hp = Math.min(save.hp, stats.maxHp);
+    const keep = panel;
+    panel = null;
+    overlay.hidden = true;
+    await loadWorld(save.world, null);
+    panel = keep;
     overlay.hidden = false;
   }
 
-  function closeMenu() {
-    menuOpen = false;
-    overlay.hidden = true;
-    overlay.replaceChildren();
-    last = performance.now();
+  function equipStaff(id) {
+    if (save.weapons[id] === undefined) return;
+    save.equipped = id;
+    refreshStats();
+    persist();
   }
 
-  function loadSave(next) {
-    save = next;
-    for (const e of enemies) {
-      Object.assign(e, { x: e.homeX, z: e.homeZ, hp: e.maxHp, state: 'idle', dying: 0, age: 1, rated: null, respawnIn: 0 });
+  /** A burst of light around the hero after an upgrade, in the staff's colour. */
+  function celebrate(staff) {
+    const me = save.player;
+    for (let i = 0; i < 3; i += 1) {
+      setTimeout(() => world && addRing(me, WEAPONS[staff].color, 1.2 + i * 0.9, 0.6), i * 120);
     }
-    for (const b of bolts) {
-      scene.remove(b.mesh);
-      dispose(b.mesh);
-    }
-    bolts.length = 0;
-    placeHero();
-    persist();
+    showBanner(`${WEAPONS[staff].name} +${save.weapons[staff]}`);
   }
 
   function exit() {
@@ -601,46 +1070,59 @@ export function mount({ root, store, leave }) {
     p.position.set(me.x, 0, me.z);
     p.rotation.y = me.facing;
     const dir = input.direction();
-    const moving = Math.hypot(dir.x, dir.z) > 0 && !menuOpen && !dead;
+    const moving = Math.hypot(dir.x, dir.z) > 0 && !panel && !loading;
     const swing = Math.sin(walk) * 0.6;
     player.legL.rotation.x = moving ? swing : player.legL.rotation.x * 0.8;
     player.legR.rotation.x = moving ? -swing : player.legR.rotation.x * 0.8;
     p.position.y = moving ? Math.abs(Math.cos(walk)) * 0.06 : 0;
     player.staff.rotation.x *= 0.85;
-    p.rotation.z = dead ? Math.min(Math.PI / 2, p.rotation.z + dt * 4) : 0;
+    p.rotation.z = panel === 'dead' ? Math.min(Math.PI / 2, p.rotation.z + dt * 4) : 0;
+    if (world.heroLight) world.heroLight.position.set(me.x, 3, me.z + 1);
 
     for (const e of enemies) drawEnemy(e, dt, me);
     drawCampTimers(me);
     for (const b of bolts) b.mesh.rotation.y += dt * 8;
+    for (const g of world.gates) g.update(dt);
     for (const fx of [...effects]) {
       fx.age += dt;
       const t = fx.age / fx.life;
       if (t >= 1) {
-        scene.remove(fx.mesh);
-        dispose(fx.mesh);
-        effects.splice(effects.indexOf(fx), 1);
+        remove(effects, fx);
         continue;
       }
       if (fx.kind === 'ring') fx.mesh.scale.setScalar(0.3 + t * 0.7);
       fx.mesh.material.opacity = 1 - t;
     }
+    if (!panel) world.update?.(dt, me);
 
     // The camera follows smoothly; the sun's shadow box follows the hero.
-    tmp.set(me.x, 0, me.z).add(CAMERA_OFFSET);
+    const bossFight = boss && boss.state === 'chase' && distance(boss, me) < 22;
+    zoom += ((bossFight ? 1.4 : 1) - zoom) * (1 - Math.exp(-dt * 2));
+    cameraOffset.copy(CAMERA_OFFSET).multiplyScalar(zoom);
+    tmp.set(me.x, 0, me.z + cameraShift).add(cameraOffset);
     camera.position.lerp(tmp, 1 - Math.exp(-dt * 6));
-    camera.lookAt(camera.position.x - CAMERA_OFFSET.x, 0.8, camera.position.z - CAMERA_OFFSET.z);
-    sun.position.set(me.x + 12, 22, me.z + 8);
-    sun.target.position.set(me.x, 0, me.z);
+    camera.lookAt(camera.position.x - cameraOffset.x, 0.8, camera.position.z - cameraOffset.z);
+    const off = world.sun.userData.offset;
+    world.sun.position.set(me.x + off.x, off.y, me.z + off.z);
+    world.sun.target.position.set(me.x, 0, me.z);
 
-    renderer.render(scene, camera);
+    renderer.render(world.scene, camera);
     drawPops(dt);
+    if (boss && !bossBar.hidden) {
+      bossName.textContent = `${boss.name}, level ${boss.level}`;
+      bossFill.style.width = `${(Math.max(0, boss.hp) / boss.maxHp) * 100}%`;
+    }
+    frameCount += 1;
+    if (settings.map && frameCount % 6 === 0) {
+      drawMap({ enemies: enemies.filter((e) => !e.boss), boss, gates: world.gates, merchant: world.merchant ? MERCHANT : null, hero: me, level: save.level, tint: world.info.color });
+    }
   }
 
   function drawEnemy(e, dt, me) {
-    const g = e.model.group;
+    const g = e.holder;
     const d = distance(e, me);
     const gone = e.state === 'dead' && (!e.dying || e.dying > 0.35);
-    g.visible = !gone && d < 42;
+    g.visible = !gone && d < ACTIVE_WITHIN + 2;
     if (!g.visible) {
       e.bar.group.visible = e.label.sprite.visible = false;
       return;
@@ -649,20 +1131,36 @@ export function mount({ root, store, leave }) {
     g.rotation.y = e.facing;
     e.age += dt;
     const grow = Math.min(1, e.age / 0.3);
+    const active = e.state !== 'idle';
     if (e.state === 'dead') {
       const k = Math.max(0.01, 1 - e.dying / 0.35);
       g.scale.set(k * 1.2, k * 0.6, k * 1.2);
-    } else if (e.kind === 'slime') {
-      const squash = Math.sin(e.bob) * (e.state === 'idle' ? 0.05 : 0.12);
+    } else if (e.anim === 'squash') {
+      const squash = Math.sin(e.bob) * (active ? 0.12 : 0.05);
       g.scale.set(grow * (1 - squash * 0.5), grow * (1 + squash), grow * (1 - squash * 0.5));
+    } else if (e.anim === 'float') {
+      g.scale.setScalar(grow);
+      g.position.y = 0.25 + Math.sin(e.bob * 0.5) * 0.18;
     } else {
       g.scale.setScalar(grow);
-      g.position.y = e.state === 'idle' ? 0 : Math.abs(Math.sin(e.bob)) * 0.05;
+      g.position.y = active ? Math.abs(Math.sin(e.bob)) * (e.anim === 'scuttle' ? 0.04 : 0.07) : 0;
+      if (e.anim === 'sway') g.rotation.z = Math.sin(e.bob * 0.4) * 0.08;
     }
     const f = e.flash > 0 ? 0.9 : 0;
-    for (const m of e.model.materials) m.emissive.setRGB(f, f, f);
+    for (const m of e.model.materials) if (m.emissive && (f || m.userData.flashed)) {
+      if (!m.userData.base) m.userData.base = { color: m.emissive.clone(), intensity: m.emissiveIntensity };
+      if (f) {
+        m.emissive.setRGB(f, f, f);
+        m.emissiveIntensity = 1;
+        m.userData.flashed = true;
+      } else {
+        m.emissive.copy(m.userData.base.color);
+        m.emissiveIntensity = m.userData.base.intensity;
+        m.userData.flashed = false;
+      }
+    }
 
-    const showInfo = e.state !== 'dead' && (d < SHOW_LABEL_WITHIN || e.state === 'chase');
+    const showInfo = e.state !== 'dead' && (d < SHOW_LABEL_WITHIN + (e.boss ? 8 : 0) || e.state === 'chase');
     e.bar.group.visible = showInfo && e.hp < e.maxHp;
     e.label.sprite.visible = showInfo;
     if (showInfo) {
@@ -693,7 +1191,7 @@ export function mount({ root, store, leave }) {
       camp.z = camp.members.reduce((sum, e) => sum + e.homeZ, 0) / camp.members.length;
       camp.timer = campTimer();
       camp.timer.sprite.position.set(camp.x, 0.5, camp.z);
-      scene.add(camp.timer.sprite);
+      world.scene.add(camp.timer.sprite);
     }
     return [...byCamp.values()];
   }
@@ -701,9 +1199,9 @@ export function mount({ root, store, leave }) {
   /** "↻ 32 s" where defeated enemies of a camp will come back (the soonest one). */
   function drawCampTimers(me) {
     for (const camp of camps) {
-      const waiting = camp.members.filter((e) => e.state === 'dead' && (!e.dying || e.dying > 0.35));
       const near = Math.hypot(me.x - camp.x, me.z - camp.z) < SHOW_TIMER_WITHIN;
-      camp.timer.sprite.visible = waiting.length > 0 && near;
+      const waiting = near ? camp.members.filter((e) => e.state === 'dead' && (!e.dying || e.dying > 0.35)) : [];
+      camp.timer.sprite.visible = waiting.length > 0;
       if (!camp.timer.sprite.visible) continue;
       const soonest = Math.min(...waiting.map((e) => e.respawnIn));
       const blocked = waiting.some((e) => e.respawnIn <= 0 && Math.hypot(me.x - e.homeX, me.z - e.homeZ) <= RESPAWN_CLEARANCE);
@@ -735,7 +1233,6 @@ export function mount({ root, store, leave }) {
   }
 
   function updateHud() {
-    const stats = playerStats(save.level);
     hpFill.style.width = `${(Math.max(0, save.hp) / stats.maxHp) * 100}%`;
     hpText.textContent = `${Math.ceil(Math.max(0, save.hp))} / ${stats.maxHp}`;
     xpFill.style.width = `${Math.min(100, (save.xp / xpToNext(save.level)) * 100)}%`;
@@ -757,28 +1254,79 @@ export function mount({ root, store, leave }) {
     banner.classList.add('is-showing');
   }
 
-  // Switching away saves and opens the menu (so the game waits).
+  function remove(list, x) {
+    const i = list.indexOf(x);
+    if (i >= 0) list.splice(i, 1);
+    const obj = x.mesh ?? x.group;
+    obj.parent?.remove(obj);
+    dispose(obj);
+  }
+
+  // Switching away saves and opens the settings (so the game waits).
   const onVisibility = () => {
     if (document.visibilityState !== 'hidden') return;
     persist();
     store.flush?.();
-    if (!menuOpen && !dead) openMenu();
+    if (!panel && !loading) openSettings();
   };
   document.addEventListener('visibilitychange', onVisibility);
 
-  frame.arena = { get save() { return save; }, enemies, camps, get menuOpen() { return menuOpen; } }; // for the browser test
+  loadWorld(save.world, null);
+
+  // For the browser test.
+  frame.arena = {
+    get save() {
+      return save;
+    },
+    get enemies() {
+      return enemies;
+    },
+    get boss() {
+      return boss;
+    },
+    get camps() {
+      return camps;
+    },
+    get world() {
+      return world?.id;
+    },
+    get loading() {
+      return loading;
+    },
+    get panel() {
+      return panel;
+    },
+    get stats() {
+      return stats;
+    },
+    get loot() {
+      return loot.map((l) => l.id);
+    },
+    get sceneSize() {
+      let n = 0;
+      world?.scene.traverse(() => (n += 1));
+      return n;
+    },
+    get drawCalls() {
+      return renderer.info.render.calls;
+    },
+    dropLoot: (id) => dropLoot(id, save.player.x + 2.5, save.player.z),
+    travel: (id) => loadWorld(id, arrivalIn(id, world.id)),
+  };
 
   let cleanedUp = false;
   return () => {
     if (cleanedUp) return;
     cleanedUp = true;
-    persist();
+    disposed = true;
+    if (world) persist();
     cancelAnimationFrame(raf);
-    clearTimeout(found.timer);
+    clearTimeout(showNotice.timer);
     document.removeEventListener('visibilitychange', onVisibility);
     resizer.disconnect();
     input.dispose();
-    dispose(scene);
+    unloadWorld();
+    dispose(player.group);
     renderer.dispose();
     renderer.forceContextLoss();
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -787,12 +1335,12 @@ export function mount({ root, store, leave }) {
 
 /** Free the GPU memory of an object and everything in it. */
 function dispose(object) {
-  object.traverse((m) => {
-    if (m.isMesh || m.isLine || m.isSprite) {
+  object?.traverse((m) => {
+    if (m.isMesh || m.isLine || m.isSprite || m.isPoints) {
       m.geometry?.dispose();
       for (const x of Array.isArray(m.material) ? m.material : [m.material]) {
-        x.map?.dispose();
-        x.dispose();
+        x?.map?.dispose();
+        x?.dispose();
       }
     }
   });

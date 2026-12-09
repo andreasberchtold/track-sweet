@@ -5,10 +5,11 @@
 // then rings of camps that get harder further out.
 
 export const WORLD_RADIUS = 48;
-export const SAFE_RADIUS = 8; // no enemies in the clearing
+export const SAFE_RADIUS = 10; // no enemies in the clearing
 export const PLAYER_RADIUS = 0.45;
 export const ATTACK_RANGE = 9;
 export const RESPAWN_TIME = 45;
+export const BOSS_RESPAWN = 120;
 
 /** A small seeded random generator, so the world is the same every time. */
 export function seeded(seed) {
@@ -24,55 +25,60 @@ export function seeded(seed) {
 
 // ---- the hero -----------------------------------------------------------------
 
+export const MAX_LEVEL = 50;
+
 /** Experience needed to go from `level` to the next one. */
 export function xpToNext(level) {
   return Math.round(10 * level ** 1.5);
 }
 
-/** The hero's own numbers at a level (the weapon adds its effect on top). */
+/** The hero's own numbers at a level (equipment and the staff add to these, see stats.js). */
 export function playerStats(level) {
   const l = level - 1;
   return {
-    maxHp: 100 + 15 * l,
-    damage: Math.round(12 * 1.12 ** l * 10) / 10,
+    maxHp: Math.round(100 * 1.065 ** l),
+    damage: 12 * 1.11 ** l,
     speed: 6,
-    regen: 1.5 + 0.25 * l, // hit points per second
-    haste: Math.max(0.7, 1 - 0.015 * l), // multiplies the weapon's time between attacks
+    haste: Math.max(0.8, 1 - 0.005 * l), // multiplies the staff's time between attacks
   };
 }
 
 // ---- enemies --------------------------------------------------------------------
+//
+// Enemy kinds are described by each world (worlds/*.js) as plain objects:
+//   { name, hp, damage, speed, radius, aggro, leash, hitEvery, xp, gold,
+//     heavy?, ranged?: { range, every, speed } }
+// aggro: how close you may come before it attacks; leash: how far from home
+// it follows you before it gives up and walks back.
 
-/**
- * aggro: how close you may come before it attacks; leash: how far from home
- * it follows you before it gives up and walks back.
- */
-export const ENEMY_KINDS = {
-  slime: { name: 'Slime', hp: 20, damage: 5, speed: 2.6, radius: 0.6, aggro: 4.5, leash: 14, hitEvery: 1, xp: 3, gold: 2 },
-  boar: { name: 'Boar', hp: 55, damage: 9, speed: 3.4, radius: 0.95, aggro: 6, leash: 16, hitEvery: 1.1, xp: 7, gold: 5 },
-  golem: { name: 'Golem', hp: 150, damage: 15, speed: 1.7, radius: 1.1, aggro: 7, leash: 18, hitEvery: 1.5, xp: 16, gold: 12 },
-};
-
-/** An enemy's numbers at its level. */
+/** An enemy's numbers at its level: health grows a little faster than the hero's damage. */
 export function enemyStats(kind, level) {
-  const base = ENEMY_KINDS[kind];
   const l = level - 1;
-  const hp = Math.round(base.hp * (1 + 0.32 * l));
-  return { ...base, kind, level, hp, maxHp: hp, damage: Math.round(base.damage * (1 + 0.2 * l)) };
+  const hp = Math.round(kind.hp * 1.14 ** l);
+  return { ...kind, level, hp, maxHp: hp, damage: Math.round(kind.damage * 1.075 ** l) };
 }
 
+/** A boss: many times the health, harder hits, and a slam you can see coming. */
+export function bossStats(kind, level) {
+  const s = enemyStats(kind, level);
+  const hp = s.hp * 7;
+  return { ...s, hp, maxHp: hp, damage: Math.round(s.damage * 1.6), slamDamage: Math.round(s.damage * 2.6), boss: true };
+}
+
+export const SLAM = { every: 5, warn: 1.3, radius: 3.2 }; // seconds between slams, seconds of warning, metres
+
 /** Experience for defeating an enemy; much weaker enemies give little. */
-export function xpReward(kind, enemyLevel, playerLevel) {
-  const full = ENEMY_KINDS[kind].xp * enemyLevel;
+export function xpReward(kind, enemyLevel, playerLevel, boss = false) {
+  const full = kind.xp * enemyLevel * (boss ? 25 : 1);
   const below = playerLevel - enemyLevel;
   if (below >= 6) return Math.max(1, Math.round(full * 0.1));
   if (below >= 3) return Math.max(1, Math.round(full * 0.4));
   return full;
 }
 
-/** Gold for defeating an enemy: a little random, more for higher levels. */
-export function goldReward(kind, level, rng = Math.random) {
-  const base = ENEMY_KINDS[kind].gold * (1 + 0.25 * (level - 1));
+/** Gold for defeating an enemy: a little random, more for higher levels and with luck. */
+export function goldReward(kind, level, rng = Math.random, luck = 0, boss = false) {
+  const base = kind.gold * (1 + 0.25 * (level - 1)) * (boss ? 20 : 1) * (1 + luck / 100);
   return Math.max(1, Math.round(base * (0.8 + rng() * 0.4)));
 }
 
@@ -85,41 +91,37 @@ export function difficulty(enemyLevel, playerLevel) {
   return 'deadly';
 }
 
-/** The rings of the world, from the clearing outwards. */
-export const ZONES = [
-  { from: SAFE_RADIUS + 2, to: 20, camps: 11, levels: [1, 3], kinds: ['slime'] },
-  { from: 20, to: 33, camps: 10, levels: [4, 7], kinds: ['boar', 'boar', 'slime'] },
-  { from: 33, to: WORLD_RADIUS - 2, camps: 9, levels: [8, 12], kinds: ['golem', 'golem', 'boar'] },
-];
-
 /**
  * Where the enemies live: groups of 2 to 4 around camp spots, the same every
- * time (seeded). Returns [{ id, kind, level, x, z, camp }].
+ * time (seeded). zones: [{ from, to, camps, levels: [lo, hi], kinds: [ids] }];
+ * kinds: { id: kind } (for the radius); avoid: [{ x, z, r }] places to keep
+ * free (the boss, gates). Returns [{ id, kind, level, x, z, camp }].
  */
-export function campLayout(obstacles = [], seed = 11) {
+export function campLayout(zones, kinds, obstacles = [], avoid = [], seed = 11) {
   const rng = seeded(seed);
   const spots = [];
   const out = [];
-  ZONES.forEach((zone, zi) => {
+  zones.forEach((zone, zi) => {
     for (let c = 0; c < zone.camps; c += 1) {
       let center = null;
-      for (let tries = 0; tries < 30 && !center; tries += 1) {
+      for (let tries = 0; tries < 40 && !center; tries += 1) {
         const angle = rng() * Math.PI * 2;
         const r = zone.from + 1.5 + rng() * (zone.to - zone.from - 3);
         const p = { x: Math.cos(angle) * r, z: Math.sin(angle) * r };
-        if (spots.every((s) => distance(s, p) > 8)) center = p;
+        if (spots.every((s) => distance(s, p) > 8) && avoid.every((a) => distance(a, p) > a.r)) center = p;
       }
       if (!center) continue;
       spots.push(center);
       const t = (Math.hypot(center.x, center.z) - zone.from) / (zone.to - zone.from);
-      const level = Math.round(zone.levels[0] + t * (zone.levels[1] - zone.levels[0]));
+      const level = Math.round(zone.levels[0] + Math.min(1, Math.max(0, t)) * (zone.levels[1] - zone.levels[0]));
       const kind = zone.kinds[Math.floor(rng() * zone.kinds.length)];
+      const radius = kinds[kind]?.radius ?? 0.8;
       const size = 2 + Math.floor(rng() * 3);
       for (let m = 0; m < size; m += 1) {
         const a = (m / size) * Math.PI * 2 + rng();
         const p = { x: center.x + Math.cos(a) * 1.8, z: center.z + Math.sin(a) * 1.8 };
-        pushOut(p, ENEMY_KINDS[kind].radius, obstacles);
-        keepInWorld(p, ENEMY_KINDS[kind].radius);
+        pushOut(p, radius, obstacles);
+        keepInWorld(p, radius);
         out.push({ id: `${zi}-${c}-${m}`, kind, level, x: p.x, z: p.z, camp: `${zi}-${c}` });
       }
     }

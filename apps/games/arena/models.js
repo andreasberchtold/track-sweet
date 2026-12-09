@@ -13,24 +13,47 @@ function mesh(geometry, material, x = 0, y = 0, z = 0) {
   return m;
 }
 
-/** The hero: a small mage with a staff; bolts leave from the staff's orb. */
+export const DEFAULT_LOOK = {
+  hat: { shape: 'wizard', color: '#3d5bd6' },
+  robe: { color: '#3d5bd6', trim: '#c58b3c' },
+  boots: { color: '#2b2340' },
+  amulet: null,
+};
+
+/**
+ * The hero: a small mage with a staff; bolts leave from the staff's orb.
+ * setLook({ hat, robe, boots, amulet }) dresses it (from equipped items or
+ * chosen looks); a look with glow: true shines (legendary items).
+ */
 export function hero() {
   const group = new THREE.Group();
-  const tunic = mat('#3d5bd6');
   const skin = mat('#f0c49c');
-  const dark = mat('#2b2340');
+  const robeMat = mat(DEFAULT_LOOK.robe.color);
+  const trimMat = mat(DEFAULT_LOOK.robe.trim);
+  const bootMat = mat(DEFAULT_LOOK.boots.color);
+  const pants = mat('#2b2340');
 
   const legGeo = new THREE.BoxGeometry(0.2, 0.5, 0.22);
   legGeo.translate(0, -0.25, 0); // swing from the hip
-  const legL = mesh(legGeo, dark, -0.14, 0.55, 0);
-  const legR = mesh(legGeo, dark, 0.14, 0.55, 0);
+  const bootGeo = new THREE.BoxGeometry(0.24, 0.18, 0.32);
+  bootGeo.translate(0, -0.44, 0.04);
+  const legL = mesh(legGeo, pants, -0.14, 0.55, 0);
+  const legR = mesh(legGeo, pants, 0.14, 0.55, 0);
+  legL.add(mesh(bootGeo, bootMat));
+  legR.add(mesh(bootGeo, bootMat));
 
-  const body = mesh(new THREE.CapsuleGeometry(0.34, 0.45, 3, 8), tunic, 0, 0.98, 0);
-  const belt = mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.08, 8), mat('#c58b3c'), 0, 0.82, 0);
+  const body = mesh(new THREE.CapsuleGeometry(0.34, 0.45, 3, 8), robeMat, 0, 0.98, 0);
+  const skirt = mesh(new THREE.ConeGeometry(0.46, 0.55, 10, 1, true), robeMat, 0, 0.62, 0);
+  skirt.material.side = THREE.DoubleSide;
+  const belt = mesh(new THREE.CylinderGeometry(0.37, 0.37, 0.09, 10), trimMat, 0, 0.84, 0);
+  const hem = mesh(new THREE.TorusGeometry(0.45, 0.035, 4, 14), trimMat, 0, 0.36, 0);
+  hem.rotation.x = Math.PI / 2;
   const head = mesh(new THREE.IcosahedronGeometry(0.27, 1), skin, 0, 1.62, 0);
-  const hat = mesh(new THREE.ConeGeometry(0.34, 0.6, 7), tunic, 0, 2.0, -0.03);
-  hat.rotation.x = -0.18;
-  const brim = mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.05, 10), tunic, 0, 1.76, 0);
+  const hatHolder = new THREE.Group();
+  hatHolder.position.y = 1.62;
+  const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.075, 0), new THREE.MeshBasicMaterial({ color: '#ffffff' }));
+  gem.position.set(0, 1.18, 0.33);
+  gem.visible = false;
 
   const staff = new THREE.Group();
   staff.position.set(0.48, 0.95, 0.12);
@@ -39,89 +62,157 @@ export function hero() {
   orb.position.y = 0.8;
   staff.add(orb);
 
-  group.add(legL, legR, body, belt, head, hat, brim, staff);
-  return { group, legL, legR, staff, orb };
+  group.add(legL, legR, body, skirt, belt, hem, head, hatHolder, gem, staff);
+
+  let hat = null;
+  function setLook(look) {
+    const l = { ...DEFAULT_LOOK, ...look };
+    robeMat.color.set(l.robe.color);
+    trimMat.color.set(l.robe.trim);
+    bootMat.color.set(l.boots.color);
+    for (const [m, on] of [
+      [robeMat, l.robe.glow],
+      [trimMat, l.robe.glow],
+      [bootMat, l.boots.glow],
+    ]) {
+      m.emissive.set(on ? m.color : '#000000');
+      m.emissiveIntensity = on ? 0.35 : 0;
+    }
+    gem.visible = Boolean(l.amulet);
+    if (l.amulet) {
+      gem.material.color.set(l.amulet.gem);
+      gem.scale.setScalar(l.amulet.glow ? 1.5 : 1);
+    }
+    if (hat) {
+      hatHolder.remove(hat);
+      hat.traverse((m) => m.isMesh && (m.geometry.dispose(), m.material.dispose()));
+    }
+    hat = l.hat ? hatModel(l.hat) : null;
+    if (hat) hatHolder.add(hat);
+  }
+  setLook(DEFAULT_LOOK);
+  return { group, legL, legR, staff, orb, setLook };
 }
 
-/** A slime: a squashed jelly with eyes that bobs along. */
-export function slime(color = '#7fcf5a') {
-  const group = new THREE.Group();
-  const body = mesh(new THREE.SphereGeometry(0.6, 14, 10), mat(color, { roughness: 0.35, flatShading: false }), 0, 0.42, 0);
-  body.scale.y = 0.75;
-  const eye = new THREE.MeshBasicMaterial({ color: '#1b1630' });
-  const eyeGeo = new THREE.SphereGeometry(0.08, 8, 6);
-  group.add(body, mesh(eyeGeo, eye, -0.2, 0.55, 0.48), mesh(eyeGeo, eye, 0.2, 0.55, 0.48));
-  return { group, body, materials: [body.material] };
-}
-
-/** A boar: a heavy block with tusks. */
-export function boar() {
-  const group = new THREE.Group();
-  const hide = mat('#8c4a32');
-  const body = mesh(new THREE.BoxGeometry(1.0, 0.8, 1.5), hide, 0, 0.75, 0);
-  const head = mesh(new THREE.BoxGeometry(0.7, 0.6, 0.6), hide, 0, 0.8, 0.95);
-  const snout = mesh(new THREE.BoxGeometry(0.4, 0.3, 0.2), mat('#c98a74'), 0, 0.7, 1.3);
-  const tusk = mat('#f3ead7');
-  const tuskGeo = new THREE.ConeGeometry(0.06, 0.3, 5);
-  const tuskL = mesh(tuskGeo, tusk, -0.25, 0.65, 1.3);
-  const tuskR = mesh(tuskGeo, tusk, 0.25, 0.65, 1.3);
-  tuskL.rotation.x = tuskR.rotation.x = -1.1;
-  const legGeo = new THREE.BoxGeometry(0.22, 0.4, 0.22);
-  const legs = [
-    [-0.35, 0.5],
-    [0.35, 0.5],
-    [-0.35, -0.5],
-    [0.35, -0.5],
-  ].map(([x, z]) => mesh(legGeo, mat('#5a2f22'), x, 0.2, z));
-  group.add(body, head, snout, tuskL, tuskR, ...legs);
-  return { group, body, materials: [hide] };
-}
-
-/** A golem: stacked stones with glowing eyes. */
-export function golem() {
-  const group = new THREE.Group();
-  const stone = mat('#7d7a86', { roughness: 0.95 });
-  const dark = mat('#5d5a66', { roughness: 0.95 });
-  const rock = (r, x, y, z, m = stone) => {
-    const piece = mesh(new THREE.DodecahedronGeometry(r, 0), m, x, y, z);
-    piece.rotation.set(x * 2, y, z * 3);
+/** A hat, sitting on a head at y = 0 (the head's centre). */
+export function hatModel({ shape, color, gem, glow }) {
+  const g = new THREE.Group();
+  const m = mat(color, glow ? { emissive: color, emissiveIntensity: 0.4 } : {});
+  const add = (geo, x, y, z, material = m) => {
+    const piece = mesh(geo, material, x, y, z);
+    g.add(piece);
     return piece;
   };
-  const body = rock(0.75, 0, 1.25, 0);
-  body.scale.set(1, 1.1, 0.85);
-  const head = rock(0.38, 0, 2.15, 0.15, dark);
-  const armL = rock(0.36, -0.95, 1.2, 0.1, dark);
-  const armR = rock(0.36, 0.95, 1.2, 0.1, dark);
-  const legL = rock(0.32, -0.38, 0.35, 0);
-  const legR = rock(0.32, 0.38, 0.35, 0);
-  const eyes = new THREE.MeshBasicMaterial({ color: '#ffb347' });
-  const eyeGeo = new THREE.BoxGeometry(0.1, 0.06, 0.05);
-  const eyeL = new THREE.Mesh(eyeGeo, eyes);
-  const eyeR = new THREE.Mesh(eyeGeo, eyes);
-  eyeL.position.set(-0.13, 2.18, 0.5);
-  eyeR.position.set(0.13, 2.18, 0.5);
-  group.add(body, head, armL, armR, legL, legR, eyeL, eyeR);
-  return { group, body, materials: [stone, dark] };
+  const gemMat = gem ? new THREE.MeshBasicMaterial({ color: gem }) : null;
+  switch (shape) {
+    case 'hood': {
+      // A cowl open at the face (the gap points forward, +z), with a pointed tip at the back.
+      m.side = THREE.DoubleSide;
+      const h = add(new THREE.SphereGeometry(0.34, 14, 10, Math.PI / 2 + 0.75, Math.PI * 2 - 1.5, 0, Math.PI / 1.45), 0, 0.02, -0.02);
+      h.scale.set(1.05, 1.12, 1.08);
+      const tip = add(new THREE.ConeGeometry(0.13, 0.42, 6), 0, 0.12, -0.36);
+      tip.rotation.x = -2.2;
+      add(new THREE.TorusGeometry(0.3, 0.05, 5, 14, Math.PI * 1.3), 0, -0.24, 0.02).rotation.set(Math.PI / 2, 0, -Math.PI * 0.15 + Math.PI);
+      break;
+    }
+    case 'turban': {
+      for (let i = 0; i < 3; i += 1) add(new THREE.TorusGeometry(0.25 - i * 0.04, 0.09, 6, 14), 0, 0.14 + i * 0.1, 0).rotation.x = Math.PI / 2 + (i - 1) * 0.15;
+      add(new THREE.SphereGeometry(0.18, 10, 6), 0, 0.22, 0);
+      if (gemMat) add(new THREE.OctahedronGeometry(0.07, 0), 0, 0.2, 0.28, gemMat);
+      break;
+    }
+    case 'furcap': {
+      add(new THREE.CylinderGeometry(0.29, 0.31, 0.3, 12), 0, 0.2, 0);
+      add(new THREE.TorusGeometry(0.31, 0.08, 6, 14), 0, 0.07, 0).rotation.x = Math.PI / 2;
+      add(new THREE.SphereGeometry(0.1, 8, 6), 0, 0.42, 0);
+      break;
+    }
+    case 'witch': {
+      add(new THREE.CylinderGeometry(0.55, 0.55, 0.04, 16), 0, 0.15, 0);
+      const c1 = add(new THREE.ConeGeometry(0.3, 0.45, 9), 0, 0.38, 0);
+      const c2 = add(new THREE.ConeGeometry(0.17, 0.4, 8), 0.06, 0.72, -0.08);
+      c1.rotation.x = -0.1;
+      c2.rotation.set(-0.5, 0, -0.35);
+      if (gemMat) add(new THREE.OctahedronGeometry(0.06, 0), 0, 0.22, 0.3, gemMat);
+      break;
+    }
+    case 'circlet': {
+      add(new THREE.TorusGeometry(0.28, 0.035, 6, 18), 0, 0.12, 0).rotation.x = Math.PI / 2 - 0.15;
+      if (gemMat) add(new THREE.OctahedronGeometry(0.08, 0), 0, 0.17, 0.28, gemMat);
+      break;
+    }
+    case 'crown': {
+      add(new THREE.CylinderGeometry(0.29, 0.29, 0.14, 12, 1, true), 0, 0.2, 0).material.side = THREE.DoubleSide;
+      for (let i = 0; i < 6; i += 1) {
+        const a = (i / 6) * Math.PI * 2;
+        add(new THREE.ConeGeometry(0.06, 0.2, 4), Math.cos(a) * 0.27, 0.36, Math.sin(a) * 0.27);
+      }
+      if (gemMat) add(new THREE.OctahedronGeometry(0.08, 0), 0, 0.2, 0.3, gemMat);
+      break;
+    }
+    case 'horned': {
+      const helm = add(new THREE.SphereGeometry(0.31, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0.04, 0);
+      helm.scale.y = 1.1;
+      for (const side of [-1, 1]) {
+        const horn = add(new THREE.ConeGeometry(0.07, 0.42, 6), side * 0.33, 0.25, 0);
+        horn.rotation.z = side * -0.75;
+      }
+      break;
+    }
+    default: {
+      // The wizard's pointed hat.
+      add(new THREE.CylinderGeometry(0.42, 0.42, 0.05, 12), 0, 0.14, 0);
+      add(new THREE.ConeGeometry(0.34, 0.6, 9), 0, 0.42, -0.03).rotation.x = -0.18;
+      if (gemMat) add(new THREE.OctahedronGeometry(0.06, 0), 0, 0.26, 0.29, gemMat);
+    }
+  }
+  return g;
 }
 
-/** A staff lying on the ground, waiting to be picked up. */
-export function staffPickup(color) {
+/** Loot on the ground: a beam of light in the rarity's colour and a small spinning item. */
+export function lootDrop(colour) {
   const group = new THREE.Group();
-  const spin = new THREE.Group();
-  spin.position.y = 0.7;
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.3, 6), mat('#7a4f2c'));
-  shaft.rotation.z = Math.PI / 2.6;
-  const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.18, 1), new THREE.MeshBasicMaterial({ color }));
-  orb.position.set(0.48, 0.34, 0);
-  spin.add(shaft, orb);
+  const beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.12, 0.3, 3.5, 10, 1, true),
+    new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),
+  );
+  beam.position.y = 1.75;
+  const item = new THREE.Mesh(new THREE.OctahedronGeometry(0.25, 0), new THREE.MeshBasicMaterial({ color: colour }));
+  item.position.y = 0.6;
   const ring = new THREE.Mesh(
-    new THREE.RingGeometry(0.55, 0.75, 24),
-    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }),
+    new THREE.RingGeometry(0.45, 0.65, 24),
+    new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false }),
   );
   ring.rotation.x = -Math.PI / 2;
-  ring.position.y = 0.03;
-  group.add(spin, ring);
-  return { group, spin, ring };
+  ring.position.y = 0.04;
+  group.add(beam, item, ring);
+  return { group, item, beam };
+}
+
+/** A red circle on the ground that fills up before a boss's slam lands. */
+export function slamWarning(radius) {
+  const group = new THREE.Group();
+  const edge = new THREE.Mesh(
+    new THREE.RingGeometry(radius - 0.12, radius, 40),
+    new THREE.MeshBasicMaterial({ color: '#ff4a4a', transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  const fill = new THREE.Mesh(
+    new THREE.CircleGeometry(radius, 40),
+    new THREE.MeshBasicMaterial({ color: '#ff4a4a', transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  edge.rotation.x = fill.rotation.x = -Math.PI / 2;
+  edge.position.y = 0.07;
+  fill.position.y = 0.06;
+  group.add(edge, fill);
+  return { group, fill };
+}
+
+/** An enemy's shot: a glowing ball. */
+export function enemyShot(colour, size) {
+  const group = new THREE.Group();
+  group.add(new THREE.Mesh(new THREE.IcosahedronGeometry(size, 1), new THREE.MeshBasicMaterial({ color: '#ffffff' })));
+  group.add(new THREE.Mesh(new THREE.IcosahedronGeometry(size * 1.9, 1), new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.55, depthWrite: false })));
+  return group;
 }
 
 const LABEL_COLOURS = { easy: '#b9b4c9', even: '#ffffff', hard: '#ffb347', deadly: '#ff5c61' };

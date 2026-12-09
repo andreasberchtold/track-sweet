@@ -31,7 +31,8 @@ apps/
   jobs/                Jobs: collect postings, judge them, track applications
   games/               Games: a start screen for small games
     daily-word/          a five-letter word to guess every day
-    arena/               3D: run around, the hero fights on its own
+    arena/               3D action RPG: five worlds, gear, bosses
+      worlds/              one file per world, loaded when you go there
     lib/three/           three.js (3D engine, MIT licence), copied in
   _template/           starting point for a new app
 scripts/
@@ -289,49 +290,100 @@ dictionary (SCOWL, see `LICENSE-words.txt`) via
 `scripts/daily-word-lists.py`. To add an answer, add it to `ANSWERS`;
 appending keeps the earlier days unchanged.
 
-**Arena** (3D, the start of the RPG). Full screen, with its own "‹ Games"
-button and menu. The mage starts in a safe clearing; around it, enemies
-wait in camps: slimes near the middle (levels 1 to 3), boars further out
-(4 to 7), golems at the edge (8 to 12). Each enemy shows its level,
-coloured by how it compares to yours (grey easy, white even, orange hard,
-red deadly). Enemies only fight when you come close or hit them (the whole
-camp wakes up), follow you a limited distance, then walk home and heal.
-Defeated enemies come back at their camp after 45 seconds, but only once
-you are a few steps away; a quiet "↻ 32 s" at the camp shows when.
+**Arena** (3D action RPG). Full screen, with its own "‹ Games" button.
+The mage attacks the nearest enemy in range by itself; you steer with WASD
+or the arrow keys (physical keys, so the same on QWERTZ), or drag anywhere
+for a joystick under your finger.
 
-Steer with WASD or the arrow keys (physical keys, so the same on QWERTZ),
-or drag anywhere for a joystick under your finger. The mage attacks the
-nearest enemy in range by itself, with the equipped staff:
+Worlds. Five worlds, each with its own look, light, enemies and boss:
+
+| World | Levels | Enemies | Boss |
+| --- | --- | --- | --- |
+| Whispering Forest | 1 to 12 | slimes, boars, golems | Thornback |
+| Desert Ruins | 13 to 20 | scorpions, mummies, cobras (spit) | The Sand Pharaoh |
+| Frozen Peaks | 21 to 28 | ice wolves, yetis, frost wisps (shoot) | The Frost Titan |
+| Haunted Swamp | 29 to 36 | skeletons, bog lurkers, ghosts (shoot) | The Bog Lich |
+| Volcanic Wastes | 37 to 45 | ash hounds, lava golems, fire imps (shoot) | The Magma Lord |
+
+Every world has a safe clearing in the middle and three rings of camps
+that get harder outwards. Enemies wait in their camp and only fight when
+you come close or hit them (the whole camp wakes up); they follow you a
+limited distance, then walk home and heal. Their level is coloured by how
+they compare to you (grey easy, white even, orange hard, red deadly).
+Defeated enemies come back after 45 seconds (bosses after 2 minutes), once
+you are a few steps away; a quiet "↻ 32 s" at the camp shows when. Some
+enemies shoot: their shots fly straight, so moving dodges them.
+
+The boss of each world waits at the north edge in a ring of standing
+stones, in front of the gate to the next world. Bosses slam the ground: a
+red circle fills where you stand, step out before it is full. Beating a
+boss for the first time opens the gate. The forest's clearing has a stone
+circle with a gate to every world (lit once opened), and every other world
+has a gate home in its clearing. The map in the corner shows camps,
+gates, the boss and the merchant.
+
+Hero screen ("Hero", or I). Gameplay only: five slots (staff, hat, robe,
+boots, amulet), your numbers, and per slot what you own. Equipment has a
+rarity (common, rare, epic, legendary) and fixed stats (health, power,
+attack speed, move speed, regeneration, luck), shown against what you wear
+in green and red. Every item also changes how the mage looks. Staffs are
+upgraded here with gold, up to +10: the card shows exactly what the next
+step gives in numbers (damage per hit, attacks per second, damage per
+second, and on some steps one more target, a bigger splash or one more
+lightning jump), and an upgrade gets a flash, sparks, a chime and the new
+numbers counting up.
 
 | Staff | Attack | Upgrades improve | Found |
 | --- | --- | --- | --- |
 | Apprentice staff | one bolt | damage, attack speed | from the start |
-| Twin staff | bolts at 2 to 5 enemies at once | damage, number of targets | dropped by boars |
-| Ember staff | fireball with splash damage around the hit | damage, splash radius | dropped by golems |
-| Storm staff | lightning that jumps from enemy to enemy | damage, number of jumps | dropped by golems |
+| Twin staff | bolts at 2 to 5 enemies at once | damage, targets | boars (forest) |
+| Ember staff | fireball with splash damage | damage, splash | golems (forest) |
+| Storm staff | lightning that jumps between enemies | damage, jumps | golems (forest) |
 
-Enemies give experience (little from much weaker ones) and gold. Gold pays
-for upgrades (+1 to +5) in the menu (☰, Esc, P or M), which also equips
-staffs. Each drop roll that misses makes that staff more likely next time.
-At zero health you wake up in the clearing; nothing is lost.
+Loot. Enemies drop equipment now and then (a beam of light in the rarity's
+colour; walk close to pick it up), bosses always drop a rare or epic piece
+and sometimes their legendary (more likely each time it does not come). A
+second copy of something you own is sold on the spot. The merchant in the
+forest clearing (E, or the button when you stand next to him) sells common
+and rare gear from every world you have opened, and under "Looks" lets any
+item you own lend its look to a slot (or no hat at all), whatever you wear
+for the stats.
 
-Saving: position and progress are saved when leaving the game, when
-switching away, after level-ups and finds, and every 20 seconds while
-moving (collection `plays`, id `arena-save`). The menu has "Export
-savegame" (a JSON file with everything), "Load savegame" (jump to the point
-in such a file, for example to test a part of the game) and "Reset
-progress" (asks twice). Saves are checked on loading (`save.js`), so a
-hand-edited file with odd values still loads safely.
+Settings (⚙, or Esc). Nothing that changes the game: sound effects, the
+map, full screen, savegames (export, load, reset) and leaving. At zero
+health you wake up in the clearing of the world you are in; nothing is lost.
 
-Arena is built from plain shapes in code (no model files): `logic.js` holds
-the rules (enemies, camps, levels, targets), `weapons.js` the staffs,
-`save.js` the save format (all tested in Node), `models.js` the figures,
-`world.js` the scene (trees and rocks as instanced meshes, which keeps
-phones fast), `input.js` the steering, `menu.js` the menu and `game.js` the
-loop. The start screen only loads `summary.js`, so the 3D engine (about
-700 KB) is loaded when the game is opened. three.js r170 is in
+Saving: position, world and progress are saved when leaving the game, when
+switching away, after level-ups, finds and boss fights, and every 20
+seconds while moving (collection `plays`, id `arena-save`; the sound and
+map settings are app settings, so a reset keeps them). "Export savegame"
+writes a JSON file with everything and "Load savegame" jumps to the point in
+such a file, for example to test a later world. Saves are checked on
+loading (`save.js`), so older saves (version 1, before worlds and gear) and
+hand-edited files load safely.
+
+How it is built: plain shapes in code, no model or sound files. Rules
+without 3D (all tested in Node): `logic.js` (levels, enemies, camps,
+targets), `stats.js` (the hero's numbers from level, gear and staff),
+`weapons.js`, `gear.js` (the item catalog, drops, prices), `save.js`,
+`worlds/index.js` (the list of worlds and where gates are). 3D:
+`models.js` (the hero and its looks, effects), `worlds/common.js` (ground,
+instanced decorations, particles, gates, the boss arena, the merchant) and
+one file per world (`worlds/forest.js`, ...) with its scene, enemy figures
+and boss. Screens: `herosheet.js`, `shop.js`, `settings.js`. Also
+`input.js`, `minimap.js`, `sfx.js` (sounds made with Web Audio) and
+`game.js` (the loop). Only the world you are in is loaded: its file is
+imported when you travel there and the previous world's scene is freed.
+Trees, rocks and the like are instanced meshes (one draw call per kind), and
+enemies far away are neither updated nor drawn; a world needs about 50 to
+150 draw calls. The start screen only loads `summary.js`, so the 3D engine
+(about 700 KB) is loaded when the game is opened. three.js r170 is in
 `apps/games/lib/three/`; to update it, replace `three.module.min.js` with
 the file of the same name from a newer release's `build/` folder.
+
+To add a world: copy a world file, give it its own `look`, `kinds`,
+`zoneKinds`, `boss` and `build(scene)`, add it to `WORLDS` in
+`worlds/index.js` and its items to `TABLE` in `gear.js`.
 
 To add a game: create `apps/games/<id>/game.js` exporting
 `mount({ root, store, shell, today })` (may return a clean-up function) and

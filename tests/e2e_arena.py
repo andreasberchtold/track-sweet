@@ -36,7 +36,11 @@ def wait_until(page, expression, timeout=20000):
         if page.evaluate(expression):
             return
         page.wait_for_timeout(150)
-    raise AssertionError(f"timed out waiting for {expression}: {page.evaluate(f'JSON.stringify({GAME}.save)')}")
+    raise AssertionError(f"timed out waiting for {expression}: {page.evaluate(f'JSON.stringify({{world: {GAME}.world, save: {GAME}.save}})')}")
+
+
+def ready(page):
+    wait_until(page, f"!!document.querySelector('.ar-root') && !!{GAME} && !{GAME}.loading", 30000)
 
 
 def stored_save(page):
@@ -45,13 +49,17 @@ def stored_save(page):
     return next((p for p in plays if p["id"] == "arena-save"), None)
 
 
+def put(page, x, z):
+    page.evaluate(f"(() => {{ const me = {GAME}.save.player; me.x = {x}; me.z = {z}; }})()")
+
+
 def go_near(page, kind, gap):
-    """Put the hero `gap` metres from the nearest idle enemy of a kind, on the side away from its camp."""
+    """Put the hero `gap` metres from the nearest idle enemy of a kind, on the side towards the middle."""
     return page.evaluate(
         f"""(() => {{
           const g = {GAME};
           const me = g.save.player;
-          const list = g.enemies.filter((e) => e.kind === '{kind}' && e.state === 'idle');
+          const list = g.enemies.filter((e) => e.kindId === '{kind}' && e.state === 'idle');
           list.sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z));
           const e = list[0];
           const r = Math.hypot(e.x, e.z);
@@ -60,6 +68,15 @@ def go_near(page, kind, gap):
           return e.id;
         }})()"""
     )
+
+
+def load_file(page, data):
+    page.get_by_role("button", name="Settings").click()
+    dialog = page.get_by_role("dialog", name="Settings")
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+        json.dump(data, f)
+    dialog.locator("input[type=file]").set_input_files(f.name)
+    return dialog
 
 
 def main():
@@ -78,138 +95,182 @@ def main():
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.on("request", lambda r: requests.append(r.url))
 
-            # 1. The start screen shows the card without loading the 3D engine.
+            # 1. The start screen does not load the 3D engine or any world.
             page.goto(BASE)
             card = page.get_by_role("link", name="Arena")
             expect(card).to_contain_text("Not played yet")
             page.wait_for_timeout(300)
-            assert not any("three.module" in u for u in requests), "three.js loaded on the start screen"
+            scenes = [u for u in requests if "three.module" in u or ("/worlds/" in u and not u.endswith("/worlds/index.js"))]
+            assert not scenes, f"3D code loaded on the start screen: {scenes}"
 
-            # 2. Full screen: the game covers everything, including the app's title bar.
+            # 2. Full screen, in the forest; only the forest's module is loaded.
             card.click()
-            expect(page).to_have_url(BASE + "#arena")
-            expect(page.locator(".ar-canvas canvas")).to_be_visible()
+            ready(page)
             box = page.locator(".ar-root").bounding_box()
             assert box == {"x": 0, "y": 0, "width": 412, "height": 860}, box
-            assert page.evaluate("document.elementFromPoint(200, 30).closest('.ar-root') !== null"), "title bar shows above the game"
-            expect(page.get_by_role("button", name="‹ Games")).to_be_visible()
+            assert page.evaluate(f"{GAME}.world") == "forest"
+            loaded = [u.split("/worlds/")[1] for u in requests if "/worlds/" in u]
+            assert "forest.js" in loaded and not any(w in loaded for w in ["desert.js", "frozen.js", "swamp.js", "volcano.js"]), loaded
+            expect(page.locator(".ar-worldname")).to_have_text("Whispering Forest")
+            assert page.evaluate(f"{GAME}.enemies.every((e) => e.state === 'idle')")
 
-            # 3. Enemies wait in their camps: standing in the clearing, nobody comes.
-            page.wait_for_timeout(2500)
-            assert page.evaluate(f"{GAME}.enemies.every((e) => e.state === 'idle')"), "an enemy left its camp"
-            assert page.evaluate(f"{GAME}.save.hp") == 100
+            # 3. Settings and the Hero screen are separate.
+            page.get_by_role("button", name="Settings").click()
+            settings = page.get_by_role("dialog", name="Settings")
+            expect(settings.get_by_role("switch", name="Sound effects")).to_have_attribute("aria-checked", "true")
+            expect(settings.get_by_text("Staff")).to_have_count(0)
+            settings.get_by_role("switch", name="Map in the corner").click()
+            expect(page.locator(".ar-minimap")).to_be_hidden()
+            settings.get_by_role("switch", name="Map in the corner").click()
+            expect(page.locator(".ar-minimap")).to_be_visible()
+            page.keyboard.press("Escape")
+            expect(settings).to_have_count(0)
+            page.get_by_role("button", name="Hero").click()
+            hero = page.get_by_role("dialog", name="Hero")
+            expect(hero.get_by_role("tab")).to_have_count(5)
+            expect(hero.get_by_text("Sound effects")).to_have_count(0)
+            page.keyboard.press("Escape")
 
-            # 4. Keys move the hero (physical W = up = -z).
-            page.keyboard.down("KeyW")
-            page.wait_for_timeout(1500)
-            page.keyboard.up("KeyW")
-            assert page.evaluate(f"{GAME}.save.player.z") < -1, page.evaluate(f"JSON.stringify([{GAME}.save.player, {GAME}.menuOpen, document.activeElement.outerHTML.slice(0, 60), {GAME}.save.playTime])")
-
-            # 5. Close enough to attack but not to be noticed: the hero's attack wakes the camp.
+            # 4. A fight near the clearing.
             go_near(page, "slime", 7)
-            wait_until(page, f"{GAME}.enemies.some((e) => e.state === 'chase')", 8000)
             wait_until(page, f"{GAME}.save.kills >= 2", 25000)
-            shot(page, "1-fight")
             assert page.evaluate(f"{GAME}.save.gold") > 0
 
-            # 6. Defeated enemies leave a countdown at their camp.
-            wait_until(page, f"{GAME}.camps.some((c) => c.timer.sprite.visible)", 5000)
-            shot(page, "2-respawn-timer")
-
-            # 7. Run far away from an angry enemy: it gives up and walks home.
-            go_near(page, "slime", 7)
-            wait_until(page, f"{GAME}.enemies.some((e) => e.state === 'chase')", 8000)
-            page.evaluate(f"(() => {{ const me = {GAME}.save.player; me.x = 0; me.z = 0; }})()")
-            wait_until(page, f"{GAME}.enemies.some((e) => e.state === 'return')", 15000)
-            wait_until(page, f"{GAME}.enemies.every((e) => e.state !== 'chase')", 20000)
-
-            # 8. Menu: pauses; upgrade the first staff with gold.
-            page.evaluate(f"{GAME}.save.gold = 100")
-            page.get_by_role("button", name="Menu").click()
-            menu = page.get_by_role("dialog", name="Game menu")
-            expect(menu).to_be_visible()
-            t1 = page.evaluate(f"{GAME}.save.playTime")
-            page.wait_for_timeout(400)
-            assert page.evaluate(f"{GAME}.save.playTime") == t1, "time ran while the menu was open"
-            menu.get_by_role("button", name="Upgrade Apprentice staff for 15 gold").click()
-            expect(menu.get_by_text("Apprentice staff is now +1.")).to_be_visible()
-            expect(menu.get_by_text("Apprentice staff +1")).to_be_visible()
-            expect(menu.get_by_text("Not found yet. Dropped by golems.").first).to_be_visible()
-            shot(page, "3-menu")
-
-            # 9. Load a savegame (a later point of the game) and equip the Ember staff.
-            later = {"game": "arena", "version": 1, "save": {"version": 1, "level": 9, "xp": 5, "gold": 300, "kills": 120, "playTime": 4000, "hp": 50,
-                     "player": {"x": 30, "z": 5, "facing": 0}, "weapons": {"spark": 2, "twin": 1, "ember": 0, "storm": 3}, "equipped": "twin", "misses": {}}}
-            with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
-                json.dump(later, f)
-            menu.locator("input[type=file]").set_input_files(f.name)
-            expect(menu.get_by_text("Savegame loaded: level 9.")).to_be_visible()
-            item = menu.locator(".ar-weapon", has_text="Ember staff")
-            item.get_by_role("button", name="Equip").click()
-            expect(menu.locator(".ar-weapon.is-equipped")).to_contain_text("Ember staff")
-            # A file that is not a savegame is refused.
-            with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as g:
-                json.dump({"hello": "world"}, g)
-            menu.locator("input[type=file]").set_input_files(g.name)
-            expect(menu.get_by_text("That file is not an Arena savegame.")).to_be_visible()
-            assert page.evaluate(f"{GAME}.save.level") == 9
-            menu.get_by_role("button", name="Continue").click()
-            expect(menu).to_have_count(0)
-            expect(page.locator(".ar-weaponpill")).to_contain_text("Ember staff")
-
-            # 10. The Ember staff splashes: several enemies of a boar camp get hurt from one fireball.
-            go_near(page, "boar", 7.5)
-            wait_until(page, f"{GAME}.enemies.filter((e) => e.kind === 'boar' && e.hp < e.maxHp && e.hp > -1e9).length >= 2", 15000)
-            shot(page, "4-ember")
-
-            # 11. Export: a file with the whole save.
+            # 5. Loot: walking near picks it up; a look button leads to the item.
+            put(page, 0, 0)
+            page.evaluate(f"{GAME}.dropLoot('forest-hat-rare')")
+            wait_until(page, f"{GAME}.save.items.includes('forest-hat-rare')", 8000)
+            notice = page.locator(".ar-notice__card")
+            expect(notice).to_contain_text("Ranger hood")
+            power_before = page.evaluate(f"{GAME}.stats.hit")
+            notice.get_by_role("button", name="Look").click()
+            hero = page.get_by_role("dialog", name="Hero")
+            row = hero.locator(".ar-item.is-highlight")
+            expect(row).to_contain_text("Ranger hood")
+            expect(row).to_contain_text("Power +6 %")
+            row.get_by_role("button", name="Equip").click()
+            expect(hero.locator(".ar-itemcard")).to_contain_text("Ranger hood")
+            assert page.evaluate(f"{GAME}.save.gear.hat") == "forest-hat-rare"
+            assert page.evaluate(f"{GAME}.stats.hit") > power_before, "the hat's power did not count"
             page.keyboard.press("Escape")
-            expect(menu).to_be_visible()
-            with page.expect_download() as download:
-                menu.get_by_role("button", name="Export savegame").click()
-            exported = json.loads(Path(download.value.path()).read_text())
-            assert exported["game"] == "arena" and exported["save"]["level"] >= 9 and exported["save"]["equipped"] == "ember", exported
-            page.keyboard.press("Escape")
-            expect(menu).to_have_count(0)
+            # A second copy is sold on the spot.
+            gold = page.evaluate(f"{GAME}.save.gold")
+            page.evaluate(f"{GAME}.dropLoot('forest-hat-rare')")
+            wait_until(page, f"{GAME}.loot.length === 0", 8000)
+            # A quarter of its price of 75 (a slime still chasing may add a little).
+            assert page.evaluate(f"{GAME}.save.gold") >= gold + 19, (gold, page.evaluate(f"{GAME}.save.gold"))
+            assert page.evaluate(f"{GAME}.save.items.filter((i) => i === 'forest-hat-rare').length") == 1
 
-            # 12. Leave and come back: position and progress are kept.
-            where = page.evaluate(f"(() => {{ const me = {GAME}.save.player; me.x = -12; me.z = 9; return [me.x, me.z]; }})()")
+            # 6. Upgrading a staff: what the step gives, then the celebration.
+            page.evaluate(f"{GAME}.save.gold = 500")
+            page.get_by_role("button", name="Hero").click()
+            hero = page.get_by_role("dialog", name="Hero")
+            forge = hero.locator(".ar-forge")
+            expect(forge.locator(".ar-forge__step")).to_have_text("What +1 gives you")
+            expect(forge.locator("tr", has_text="Damage per hit")).to_be_visible()
+            forge.get_by_role("button", name="Upgrade to +1 for 20 gold").click()
+            expect(forge.locator(".ar-forge__gained")).to_contain_text("Upgraded!")
+            expect(forge.locator(".ar-forge__level")).to_have_text("+1")
+            expect(forge.locator(".ar-forge__step")).to_have_text("What +2 gives you")
+            assert page.evaluate(f"{GAME}.save.weapons.spark") == 1 and page.evaluate(f"{GAME}.save.gold") == 480
+            shot(page, "1-upgrade")
+            hero.get_by_role("button", name="Back to the game").click()
+            expect(page.locator(".ar-banner")).to_have_text("Apprentice staff +1")
+
+            # 7. The merchant: buy, equip, and change a look.
+            put(page, -4.6, 0)
+            interact = page.get_by_role("button", name="Trade with the merchant")
+            expect(interact).to_be_visible()
+            interact.click()
+            shop = page.get_by_role("dialog", name="Merchant")
+            shop.get_by_role("button", name="Buy Bark boots for 25 gold").click()
+            expect(shop.get_by_role("status")).to_contain_text("Bought: Bark boots")
+            shop.locator(".ar-item", has_text="Bark boots").get_by_role("button", name="Equip").click()
+            assert page.evaluate(f"{GAME}.save.gear.boots") == "forest-boots-common"
+            shop.get_by_role("tab", name="Looks").click()
+            expect(page.locator(".ar-overlay")).to_have_class("ar-overlay is-docked")
+            shop.locator(".ar-looks__slot", has_text="Hat").get_by_role("button", name="No hat").click()
+            assert page.evaluate(f"{GAME}.save.looks.hat") == "none"
+            shot(page, "2-looks")
+            page.keyboard.press("Escape")
+            expect(shop).to_have_count(0)
+
+            # 8. The boss: strong hero from a savegame, slam warnings, then the gate opens.
+            strong = {"game": "arena", "version": 2, "save": {"version": 2, "level": 30, "gold": 100, "world": "forest", "player": {"x": 0, "z": -24},
+                      "weapons": {"spark": 0, "ember": 10}, "equipped": "ember", "items": ["forest-hat-rare"], "gear": {"hat": "forest-hat-rare"}}}
+            dialog = load_file(page, strong)
+            expect(dialog.get_by_role("status")).to_contain_text("Savegame loaded: level 30 in the Whispering Forest")
+            dialog.get_by_role("button", name="Back to the game").click()
+            ready(page)
+            expect(page.locator(".ar-weaponpill")).to_contain_text("Ember staff +10")
+            put(page, 0, -28)
+            expect(page.locator(".ar-bossbar")).to_be_visible(timeout=10000)
+            expect(page.locator(".ar-bossbar__name")).to_have_text("Thornback, level 14")
+            shot(page, "3-boss")
+            wait_until(page, f"{GAME}.save.bosses.forest === 1", 40000)
+            expect(page.locator(".ar-banner")).to_contain_text("Thornback defeated!")
+            wait_until(page, f"{GAME}.loot.length >= 1", 3000)
+            shot(page, "4-boss-loot")
+
+            # 9. Through the gate to the desert: the forest is freed, the desert loaded.
+            put(page, 0, -42.3)
+            page.keyboard.down("KeyW")
+            wait_until(page, f"{GAME}.world === 'desert' && !{GAME}.loading", 20000)
+            page.keyboard.up("KeyW")
+            assert any(u.endswith("/worlds/desert.js") for u in requests)
+            kinds = page.evaluate(f"[...new Set({GAME}.enemies.map((e) => e.kindId))].sort()")
+            assert kinds == ["cobra", "mummy", "pharaoh", "scorpion"], kinds
+            assert page.evaluate(f"{GAME}.enemies.every((e) => e.level >= 13)")
+            expect(page.locator(".ar-worldname")).to_have_text("Desert Ruins")
+            page.wait_for_timeout(800)
+            shot(page, "5-desert")
+
+            # 10. Home again through the gate in the clearing; the desert gate in the stone circle is open now.
+            put(page, 3.6, -1.8)
+            page.keyboard.down("KeyD")
+            page.keyboard.down("KeyW")
+            wait_until(page, f"{GAME}.world === 'forest' && !{GAME}.loading", 20000)
+            page.keyboard.up("KeyD")
+            page.keyboard.up("KeyW")
+            pos = page.evaluate(f"[{GAME}.save.player.x, {GAME}.save.player.z]")
+            assert pos[0] > 2 and pos[1] > 2, f"not next to the desert gate: {pos}"
+
+            # 11. Leave and come back: the world, the gear and the open gate are kept.
             page.get_by_role("button", name="‹ Games").click()
             expect(page).to_have_url(BASE)
-            expect(page.get_by_role("link", name="Arena")).to_contain_text("Level 9, Ember staff")
+            expect(page.get_by_role("link", name="Arena")).to_contain_text("Level 30 in the Whispering Forest, Ember staff +10")
             expect(page.locator("canvas")).to_have_count(0)
-            for _ in range(40):  # saving to storage happens a moment later
+            for _ in range(40):
                 saved = stored_save(page)
-                if saved and abs(saved["player"]["x"] - where[0]) < 0.5:
+                if saved and saved["bosses"].get("forest") == 1:
                     break
                 page.wait_for_timeout(100)
-            assert saved and abs(saved["player"]["x"] - where[0]) < 0.5 and abs(saved["player"]["z"] - where[1]) < 0.5, saved
-            page.reload()
+            assert saved["bosses"] == {"forest": 1} and saved["gear"]["hat"] == "forest-hat-rare", saved
             page.get_by_role("link", name="Arena").click()
-            expect(page.locator(".ar-canvas canvas")).to_be_visible()
-            pos = page.evaluate(f"[{GAME}.save.player.x, {GAME}.save.player.z, {GAME}.save.level, {GAME}.save.equipped]")
-            assert abs(pos[0] - where[0]) < 0.5 and abs(pos[1] - where[1]) < 0.5 and pos[2] >= 9 and pos[3] == "ember", pos
+            ready(page)
+            assert page.evaluate(f"{GAME}.save.level") == 30
+
+            # 12. A version 1 savegame still loads (from before worlds and gear).
+            dialog = load_file(page, {"game": "arena", "version": 1, "save": {"version": 1, "level": 6, "gold": 40, "player": {"x": 15, "z": 3}, "weapons": {"spark": 2, "twin": 0}, "equipped": "twin"}})
+            expect(dialog.get_by_role("status")).to_contain_text("level 6 in the Whispering Forest")
+            assert page.evaluate(f"[{GAME}.save.equipped, {GAME}.save.player.x]") == ["twin", 15]
 
             # 13. Reset progress (asks twice).
-            page.get_by_role("button", name="Menu").click()
-            menu.get_by_role("button", name="Reset progress").click()
-            assert page.evaluate(f"{GAME}.save.level") >= 9, "reset without the second tap"
-            menu.get_by_role("button", name="Tap again to reset everything").click()
-            expect(menu.get_by_text("Progress reset.")).to_be_visible()
-            state = page.evaluate(f"[{GAME}.save.level, {GAME}.save.gold, {GAME}.save.player.x, {GAME}.save.equipped]")
-            assert state == [1, 0, 0, "spark"], state
-            menu.get_by_role("button", name="Leave to games").click()
-            expect(page).to_have_url(BASE)
-            expect(page.get_by_role("link", name="Arena")).to_contain_text("Level 1, Apprentice staff")
+            dialog.get_by_role("button", name="Reset progress").click()
+            dialog.get_by_role("button", name="Tap again to reset everything").click()
+            expect(dialog.get_by_role("status")).to_contain_text("Progress reset.")
+            state = page.evaluate(f"[{GAME}.save.level, {GAME}.save.gold, {GAME}.save.world, Object.keys({GAME}.save.gear).length]")
+            assert state == [1, 0, "forest", 0], state
+            dialog.get_by_role("button", name="Leave to games").click()
+            expect(page.get_by_role("link", name="Arena")).to_contain_text("Level 1 in the Whispering Forest")
 
-            # 14. Wide screen (PC) look, with a fight going on.
+            # 14. Wide screen (PC) look.
             page.set_viewport_size({"width": 1280, "height": 800})
             page.get_by_role("link", name="Arena").click()
-            expect(page.locator(".ar-canvas canvas")).to_be_visible()
+            ready(page)
             go_near(page, "slime", 6)
             wait_until(page, f"{GAME}.save.kills >= 1", 20000)
-            page.wait_for_timeout(300)
-            shot(page, "5-wide")
+            shot(page, "6-wide")
 
             context.close()
             browser.close()

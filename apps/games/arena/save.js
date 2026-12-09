@@ -3,13 +3,16 @@
 // loaded again, for example to test a later part of the game.
 //
 // Anything read from outside goes through normalizeSave(), which fills in
-// missing fields and drops what it does not know.
+// missing fields, drops what it does not know and brings older saves up to
+// date (version 1 had no worlds and no equipment).
 
-import { WORLD_RADIUS, playerStats } from './logic.js';
+import { MAX_LEVEL, WORLD_RADIUS, playerStats } from './logic.js';
+import { ITEMS, SLOTS } from './gear.js';
 import { MAX_UPGRADE, WEAPONS } from './weapons.js';
+import { WORLD_IDS, isUnlocked } from './worlds/index.js';
 
 export const SAVE_ID = 'arena-save';
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 export function newSave() {
   return {
@@ -20,10 +23,16 @@ export function newSave() {
     kills: 0,
     playTime: 0,
     hp: playerStats(1).maxHp,
+    world: 'forest',
     player: { x: 0, z: 0, facing: 0 },
     weapons: { spark: 0 }, // owned staffs and their upgrade level
-    equipped: 'spark',
-    misses: {}, // drop rolls without luck, per staff
+    equipped: 'spark', // the staff in hand
+    gear: {}, // slot -> item id
+    items: [], // every item owned
+    looks: {}, // slot -> item id whose look is shown instead, or "none" (hat only)
+    bosses: {}, // world -> times defeated
+    misses: {}, // staff drop rolls without luck
+    bossMisses: {}, // world -> boss kills without the legendary
   };
 }
 
@@ -35,18 +44,12 @@ export function normalizeSave(raw) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
   if (!('level' in data) || Number(data.version) > SAVE_VERSION) return null;
   const s = newSave();
-  s.level = Math.round(num(data.level, 1, 1, 99));
+  s.level = Math.round(num(data.level, 1, 1, MAX_LEVEL));
   s.xp = num(data.xp, 0, 0);
   s.gold = Math.round(num(data.gold, 0, 0));
   s.kills = Math.round(num(data.kills, 0, 0));
   s.playTime = num(data.playTime, 0, 0);
-  const maxHp = playerStats(s.level).maxHp;
-  s.hp = num(data.hp, maxHp, 1, maxHp);
-  const p = data.player ?? {};
-  s.player = { x: num(p.x, 0), z: num(p.z, 0), facing: num(p.facing, 0) };
-  const d = Math.hypot(s.player.x, s.player.z);
-  if (d > WORLD_RADIUS) s.player = { x: (s.player.x / d) * WORLD_RADIUS, z: (s.player.z / d) * WORLD_RADIUS, facing: s.player.facing };
-  s.weapons = { spark: 0 };
+
   for (const [id, upgrade] of Object.entries(data.weapons ?? {})) {
     if (WEAPONS[id]) s.weapons[id] = Math.round(num(upgrade, 0, 0, MAX_UPGRADE));
   }
@@ -54,10 +57,36 @@ export function normalizeSave(raw) {
   for (const [id, n] of Object.entries(data.misses ?? {})) {
     if (WEAPONS[id]) s.misses[id] = Math.round(num(n, 0, 0, 100));
   }
+
+  s.items = [...new Set((Array.isArray(data.items) ? data.items : []).filter((id) => ITEMS[id]))];
+  for (const slot of SLOTS) {
+    const id = data.gear?.[slot];
+    if (ITEMS[id]?.slot === slot && s.items.includes(id)) s.gear[slot] = id;
+    const look = data.looks?.[slot];
+    if ((look === 'none' && slot === 'hat') || (ITEMS[look]?.slot === slot && s.items.includes(look))) s.looks[slot] = look;
+  }
+  for (const id of WORLD_IDS) {
+    const n = Math.round(num(data.bosses?.[id], 0, 0, 1e6));
+    if (n) s.bosses[id] = n;
+    const m = Math.round(num(data.bossMisses?.[id], 0, 0, 100));
+    if (m) s.bossMisses[id] = m;
+  }
+
+  // Where the hero is: a world that is open, inside it.
+  const wanted = data.world ?? 'forest'; // version 1 saves were always in the forest
+  s.world = WORLD_IDS.includes(wanted) && isUnlocked(wanted, s.bosses) ? wanted : 'forest';
+  const p = data.player ?? {};
+  s.player = { x: num(p.x, 0), z: num(p.z, 0), facing: num(p.facing, 0) };
+  if (s.world !== wanted) s.player = { x: 0, z: 0, facing: 0 }; // sent back to the forest's clearing
+  const d = Math.hypot(s.player.x, s.player.z);
+  if (d > WORLD_RADIUS) s.player = { x: (s.player.x / d) * WORLD_RADIUS, z: (s.player.z / d) * WORLD_RADIUS, facing: s.player.facing };
+
+  // Health last: it depends on level and equipment (checked again by the game).
+  s.hp = num(data.hp, playerStats(s.level).maxHp, 1);
   return s;
 }
 
-/** The file content for "Export save". */
+/** The file content for "Export savegame". */
 export function exportFile(save, savedAt = new Date().toISOString()) {
   return { game: 'arena', version: SAVE_VERSION, savedAt, save };
 }
