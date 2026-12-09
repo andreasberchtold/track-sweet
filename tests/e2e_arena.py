@@ -171,7 +171,7 @@ def main():
             # A second copy is sold on the spot.
             gold = page.evaluate(f"{GAME}.save.gold")
             page.evaluate(f"{GAME}.dropLoot('forest-hat-rare')")
-            wait_until(page, f"{GAME}.loot.length === 0", 8000)
+            wait_until(page, f"!{GAME}.loot.includes('forest-hat-rare')", 8000)  # other random drops may lie around
             # A quarter of its price of 75 (a slime still chasing may add a little).
             assert page.evaluate(f"{GAME}.save.gold") >= gold + 19, (gold, page.evaluate(f"{GAME}.save.gold"))
             assert page.evaluate(f"{GAME}.save.items.filter((i) => i === 'forest-hat-rare').length") == 1
