@@ -5,6 +5,7 @@ import {
   SAFE_RADIUS,
   WORLD_RADIUS,
   bossStats,
+  cameraZoom,
   campLayout,
   chainTargets,
   difficulty,
@@ -257,4 +258,14 @@ test('chasing: anger builds when out of reach, then the enemy gives up only when
   assert.equal(t.giveUp, true);
   // Coming back resets the timer.
   assert.equal(giveUpTimer(2.5, 0.1, { distance: 10, heroInClearing: false }).timer, 0);
+});
+
+test('camera: stands back further on a tall phone screen than on a wide one', () => {
+  const offset = { y: 13, z: 10 };
+  const phone = cameraZoom({ aspect: 412 / 860, fov: 55, offset, reach: 7 });
+  const pc = cameraZoom({ aspect: 1280 / 800, fov: 50, offset, reach: 7 });
+  assert.ok(phone > 1.7 && phone < 2.2, `phone ${phone}`);
+  assert.ok(pc >= 1 && pc < 1.3, `pc ${pc}`);
+  assert.ok(cameraZoom({ aspect: 412 / 860, fov: 55, offset, reach: 5 }) < phone); // melee needs less
+  assert.equal(cameraZoom({ aspect: 0.1, fov: 55, offset, reach: 7 }), 2.4); // never further than the limit
 });

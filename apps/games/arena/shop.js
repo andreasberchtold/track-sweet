@@ -42,8 +42,7 @@ export function renderShop(container, ctx) {
           },
           'Merchant',
         ),
-        message && h('p', { class: 'ar-message', role: 'status' }, message),
-        tab === 'buy' ? buyList() : looks(),
+        h('div', { class: 'ar-panel__body' }, message && h('p', { class: 'ar-message', role: 'status' }, message), tab === 'buy' ? buyList() : looks()),
       ),
     );
     container.querySelector('.ar-close').focus({ preventScroll: true });

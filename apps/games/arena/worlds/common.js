@@ -27,10 +27,10 @@ export function setupScene(scene, o) {
   scene.add(new THREE.HemisphereLight(o.hemi[0], o.hemi[1], o.hemi[2]));
   const sun = new THREE.DirectionalLight(o.sun[0], o.sun[1]);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.mapSize.set(1536, 1536);
   const c = sun.shadow.camera;
-  c.left = c.bottom = -18;
-  c.right = c.top = 18;
+  c.left = c.bottom = -26; // covers what a zoomed-out camera sees
+  c.right = c.top = 26;
   c.near = 1;
   c.far = 60;
   sun.shadow.bias = -0.0008;

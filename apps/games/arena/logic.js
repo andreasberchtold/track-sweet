@@ -259,3 +259,27 @@ export function formatTime(seconds) {
   const rest = String(s % 60).padStart(2, '0');
   return h ? `${h}:${String(m).padStart(2, '0')}:${rest}` : `${m}:${rest}`;
 }
+
+// ---- camera ---------------------------------------------------------------------------
+
+/**
+ * How far to pull the camera back (1 = the standard distance) so that
+ * `reach` metres around the hero are on screen: to the left and right and
+ * towards the bottom (the top always shows more, the camera looks down at an
+ * angle). offset is the camera's standard position relative to the hero
+ * ({ y: height, z: distance behind }); fov the vertical field of view in
+ * degrees; aspect width / height. A margin keeps the edge free for the HUD.
+ */
+export function cameraZoom({ aspect, fov, offset, reach, margin = 0.9, min = 1, max = 2.4 }) {
+  const half = (fov * Math.PI) / 360;
+  const pitch = Math.atan2(offset.y, offset.z); // how steeply the camera looks down
+  const dist = Math.hypot(offset.y, offset.z);
+  const fits = (z) => {
+    const side = dist * z * Math.tan(half) * aspect * margin; // half the width at the hero
+    const down = pitch + half; // the lowest ray
+    const bottom = down >= Math.PI / 2 ? Infinity : (offset.z * z - (offset.y * z) / Math.tan(down)) * margin;
+    return Math.min(side, bottom) >= reach;
+  };
+  for (let z = min; z <= max; z += 0.02) if (fits(z)) return Math.round(z * 100) / 100;
+  return max;
+}

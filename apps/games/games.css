@@ -1913,3 +1913,77 @@ body.gm-fullscreen .pa-toasts {
 .ar-statrow strong {
   text-align: right;
 }
+
+/* ---- screens keep their size: head and tabs stay, the body scrolls ---- */
+
+.ar-panel {
+  animation: none;
+}
+
+.ar-overlay:not([hidden]) {
+  animation: ar-fadein 0.18s ease-out;
+}
+
+@keyframes ar-fadein {
+  from {
+    opacity: 0;
+  }
+}
+
+.ar-hero,
+.ar-shop,
+.ar-settings {
+  height: min(100%, 720px);
+  max-height: none;
+  overflow: hidden;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  align-content: stretch;
+}
+
+.ar-settings {
+  height: min(100%, 600px);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.ar-panel--docked.ar-shop {
+  height: 56%;
+}
+
+.ar-panel__body {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  min-height: 0;
+  margin: 0 -6px;
+  padding: 2px 6px 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+
+/* Off-screen enemies that are after the hero: a small arrow at the edge. */
+.ar-edges {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.ar-edge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  border-top: 8px solid transparent;
+  border-bottom: 8px solid transparent;
+  border-left: 14px solid #ff5c61;
+  filter: drop-shadow(0 0 3px rgb(0 0 0 / 0.8));
+}
+
+.ar-edge.is-boss {
+  border-top-width: 12px;
+  border-bottom-width: 12px;
+  border-left: 20px solid #ffb347;
+}

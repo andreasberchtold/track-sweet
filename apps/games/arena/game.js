@@ -23,6 +23,7 @@ import {
   SAFE_RADIUS,
   SLAM,
   bossStats,
+  cameraZoom,
   campLayout,
   chaseSpeed,
   chainTargets,
@@ -120,7 +121,8 @@ export function mount({ root, store, leave }) {
     ),
   );
   const weaponPill = h('button', { class: 'ar-chip ar-chip--button ar-weaponpill', type: 'button', onclick: () => openHero('staff') }, weaponDot, weaponText);
-  const frame = h('div', { class: 'ar-root' }, canvasHost, floaters, stickBase, hud, bossBar, weaponPill, interact, notice, banner, hint, overlay, fade);
+  const edges = h('div', { class: 'ar-edges', 'aria-hidden': 'true' });
+  const frame = h('div', { class: 'ar-root' }, canvasHost, floaters, edges, stickBase, hud, bossBar, weaponPill, interact, notice, banner, hint, overlay, fade);
   mountNodes(root, frame);
 
   // ---- 3D -------------------------------------------------------------------
@@ -153,8 +155,17 @@ export function mount({ root, store, leave }) {
     if (!width || !height) return;
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
-    camera.fov = camera.aspect < 1 ? 62 : 50; // portrait phones see less to the sides
+    camera.fov = camera.aspect < 1 ? 55 : 50;
     camera.updateProjectionMatrix();
+    fitCamera();
+  }
+
+  // The camera stands back far enough that the weapon's reach is on screen:
+  // further on a tall phone screen, and further with a staff than with a sword.
+  let baseZoom = 1;
+  let reach = 8;
+  function fitCamera() {
+    baseZoom = cameraZoom({ aspect: camera.aspect, fov: camera.fov, offset: { y: CAMERA_OFFSET.y, z: CAMERA_OFFSET.z }, reach });
   }
   const resizer = new ResizeObserver(resize);
   resizer.observe(canvasHost);
@@ -189,7 +200,7 @@ export function mount({ root, store, leave }) {
   let swingT = 0; // time left of the current melee swing
   let shownWeapon = null;
   let cameraShift = 0; // moves the hero up the screen while the looks panel covers the bottom
-  let zoom = 1; // the camera pulls back during a boss fight
+  let zoom = 1; // how far the camera stands back (fitted to the screen; more in a boss fight)
   const cameraOffset = new THREE.Vector3();
   let world = null; // { id, info, module, scene, sun, obstacles, update, gates, merchant, heroLight }
   let enemies = [];
@@ -204,6 +215,8 @@ export function mount({ root, store, leave }) {
 
   function refreshStats() {
     stats = heroStats(save);
+    reach = stats.melee ? 5 : 7; // the edge arrows point at what is still further out
+    fitCamera();
     save.hp = Math.min(save.hp, stats.maxHp);
     showWeapon();
     player.setLook(currentLook());
@@ -270,7 +283,7 @@ export function mount({ root, store, leave }) {
       scene.add(heroLight);
     }
     scene.add(player.group);
-    world = { id, info, module, scene, sun: built.sun, obstacles, update: built.update, gates, merchant, heroLight };
+    world = { id, info, module, scene, sun: built.sun, obstacles, update: built.update, gates, merchant, heroLight, fog: { near: scene.fog.near, far: scene.fog.far } };
 
     // Enemies of this world, in their camps, and its boss.
     const avoid = [{ ...BOSS_HOME, r: 12 }, { ...NEXT_GATE, r: 6 }, { ...HOME_GATE, r: 4 }];
@@ -285,7 +298,8 @@ export function mount({ root, store, leave }) {
     pushOut(save.player, PLAYER_RADIUS, obstacles);
     keepInWorld(save.player, PLAYER_RADIUS);
     player.group.position.set(save.player.x, 0, save.player.z);
-    camera.position.set(save.player.x, 0, save.player.z).add(CAMERA_OFFSET);
+    zoom = baseZoom;
+    camera.position.set(save.player.x, 0, save.player.z).addScaledVector(CAMERA_OFFSET, zoom);
     camera.lookAt(save.player.x, 0.8, save.player.z);
     worldText.textContent = info.name;
     worldText.style.color = info.color;
@@ -950,7 +964,7 @@ export function mount({ root, store, leave }) {
     for (const s of [...slams]) remove(slams, s);
     for (const s of [...shots]) remove(shots, s);
     bossBar.hidden = true;
-    camera.position.set(0, 0, 0).add(CAMERA_OFFSET);
+    camera.position.set(0, 0, 0).addScaledVector(CAMERA_OFFSET, zoom);
     persist();
   }
 
@@ -1199,8 +1213,12 @@ export function mount({ root, store, leave }) {
 
     // The camera follows smoothly; the sun's shadow box follows the hero.
     const bossFight = boss && boss.state === 'chase' && distance(boss, me) < 22;
-    zoom += ((bossFight ? 1.4 : 1) - zoom) * (1 - Math.exp(-dt * 2));
+    zoom += (Math.min(2.8, baseZoom * (bossFight ? 1.25 : 1)) - zoom) * (1 - Math.exp(-dt * 2));
     cameraOffset.copy(CAMERA_OFFSET).multiplyScalar(zoom);
+    // The fog starts counting from the camera: move it back as the camera does.
+    const extra = (zoom - 1) * CAMERA_OFFSET.length();
+    world.scene.fog.near = world.fog.near + extra;
+    world.scene.fog.far = world.fog.far + extra;
     tmp.set(me.x, 0, me.z + cameraShift).add(cameraOffset);
     camera.position.lerp(tmp, 1 - Math.exp(-dt * 6));
     camera.lookAt(camera.position.x - cameraOffset.x, 0.8, camera.position.z - cameraOffset.z);
@@ -1210,6 +1228,7 @@ export function mount({ root, store, leave }) {
 
     renderer.render(world.scene, camera);
     drawPops(dt);
+    drawEdgeMarkers(me);
     if (boss && !bossBar.hidden) {
       bossName.textContent = `${boss.name}, level ${boss.level}`;
       bossFill.style.width = `${(Math.max(0, boss.hp) / boss.maxHp) * 100}%`;
@@ -1269,7 +1288,11 @@ export function mount({ root, store, leave }) {
         e.label.draw(e.level, rating);
         e.rated = rating;
       }
-      e.label.sprite.position.set(e.x, e.height + (e.bar.group.visible ? 0.32 : 0.05), e.z);
+      // Labels grow a little when the camera stands further back, so they stay readable.
+      const k = zoom ** 0.7;
+      e.label.sprite.scale.set(k, 0.375 * k, 1);
+      e.bar.group.scale.setScalar(k);
+      e.label.sprite.position.set(e.x, e.height + (e.bar.group.visible ? 0.32 * k : 0.05), e.z);
       if (e.bar.group.visible) {
         e.bar.fill.scale.x = Math.max(0.001, e.hp / e.maxHp);
         e.bar.group.position.set(e.x, e.height, e.z);
@@ -1305,8 +1328,44 @@ export function mount({ root, store, leave }) {
       if (!camp.timer.sprite.visible) continue;
       const soonest = Math.min(...waiting.map((e) => e.respawnIn));
       const blocked = waiting.some((e) => e.respawnIn <= 0 && Math.hypot(me.x - e.homeX, me.z - e.homeZ) <= RESPAWN_CLEARANCE);
+      camp.timer.sprite.scale.set(2.4 * zoom ** 0.7, 0.45 * zoom ** 0.7, 1);
       camp.timer.draw(soonest > 0 ? `↻ ${Math.ceil(soonest)} s` : blocked ? '↻ when you step away' : '↻ now');
     }
+  }
+
+  // Enemies that are after the hero but off screen: a small arrow at the edge points at them.
+  const markers = [];
+  function drawEdgeMarkers(me) {
+    const { width, height } = canvasHost.getBoundingClientRect();
+    const list = panel || loading ? [] : enemies.filter((e) => e.state === 'chase' && distance(e, me) < 30).slice(0, 10);
+    let used = 0;
+    for (const e of list) {
+      tmp.set(e.x, 1, e.z).project(camera);
+      const inside = tmp.z < 1 && Math.abs(tmp.x) < 0.97 && Math.abs(tmp.y) < 0.97;
+      if (inside) continue;
+      // Direction from the screen centre (points behind the camera flipped).
+      let dx = tmp.x;
+      let dy = -tmp.y;
+      if (tmp.z > 1) {
+        dx = -dx;
+        dy = -dy;
+      }
+      const k = 1 / Math.max(Math.abs(dx), Math.abs(dy), 1e-6);
+      const inset = 22;
+      const x = width / 2 + dx * k * (width / 2 - inset);
+      const y = height / 2 + dy * k * (height / 2 - inset);
+      let el = markers[used];
+      if (!el) {
+        el = h('span', { class: 'ar-edge' });
+        markers.push(el);
+        edges.append(el);
+      }
+      el.hidden = false;
+      el.classList.toggle('is-boss', Boolean(e.boss));
+      el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) rotate(${Math.atan2(dy, dx)}rad)`;
+      used += 1;
+    }
+    for (let i = used; i < markers.length; i += 1) markers[i].hidden = true;
   }
 
   // Damage numbers float up from where the hit landed.
@@ -1409,6 +1468,9 @@ export function mount({ root, store, leave }) {
       let n = 0;
       world?.scene.traverse(() => (n += 1));
       return n;
+    },
+    get zoom() {
+      return zoom;
     },
     get drawCalls() {
       return renderer.info.render.calls;

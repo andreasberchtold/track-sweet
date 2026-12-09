@@ -312,6 +312,12 @@ coloured by how they compare to you (grey easy, white even, orange hard,
 red deadly). Some enemies shoot: their shots fly straight, so moving dodges
 them.
 
+The camera stands back as far as needed for about 7 m around the hero to
+be on screen (5 m with a melee weapon): further on a tall phone screen than
+on a wide PC screen, and a bit further during a boss fight. Enemies that are
+after you but off screen show as small red arrows at the edge (orange for a
+boss).
+
 Chasing: an enemy that is after you keeps going. The longer it cannot
 reach you, the angrier it gets (it glows red) and the faster it runs, up
 to a bit more than twice its speed. Right after each attack the hero moves
@@ -333,7 +339,8 @@ has a gate home in its clearing. The map in the corner shows camps,
 gates, the boss and the merchant.
 
 Hero screen ("Hero", or I). Gameplay only, in two tabs; ✕, Esc or a tap
-beside it closes it (the same for the merchant and the settings).
+beside it closes it (the same for the merchant and the settings). The
+screens keep their size; only their content scrolls.
 "Equipment" has five slots (weapon, hat, robe, boots, amulet) and per slot
 what you own. Equipment has a rarity (common, rare, epic, legendary) and
 fixed stats (health, power, attack speed, move speed, regeneration, luck),

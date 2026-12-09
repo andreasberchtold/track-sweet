@@ -108,6 +108,8 @@ def main():
             ready(page)
             box = page.locator(".ar-root").bounding_box()
             assert box == {"x": 0, "y": 0, "width": 412, "height": 860}, box
+            # On a tall phone screen the camera stands back so the staff's reach fits.
+            assert 1.7 < page.evaluate(f"{GAME}.zoom") < 2.2, page.evaluate(f"{GAME}.zoom")
             assert page.evaluate(f"{GAME}.world") == "forest"
             loaded = [u.split("/worlds/")[1] for u in requests if "/worlds/" in u]
             assert "forest.js" in loaded and not any(w in loaded for w in ["desert.js", "frozen.js", "swamp.js", "volcano.js"]), loaded
@@ -129,8 +131,12 @@ def main():
             hero = page.get_by_role("dialog", name="Hero")
             expect(hero.locator(".ar-slot")).to_have_count(5)
             expect(hero.get_by_text("Sound effects")).to_have_count(0)
+            height = hero.bounding_box()["height"]
+            hero.locator(".ar-slot").nth(2).click()
+            assert hero.bounding_box()["height"] == height, "the Hero screen changed its height"
             hero.get_by_role("tab", name="Stats").click()
             expect(hero.get_by_text("Damage per second")).to_be_visible()
+            assert hero.bounding_box()["height"] == height, "the Hero screen changed its height"
             expect(hero.locator(".ar-slot")).to_have_count(0)
             hero.get_by_role("tab", name="Equipment").click()
             # Closing: the ✕, or a tap beside the screen.

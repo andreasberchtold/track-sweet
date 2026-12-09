@@ -29,6 +29,9 @@ export function renderHeroSheet(container, ctx) {
   const highlight = ctx.highlight;
 
   function draw(animate = null) {
+    const scroll = container.querySelector('.ar-panel__body')?.scrollTop ?? 0;
+    const sameView = draw.view === `${tab}:${slot}`;
+    draw.view = `${tab}:${slot}`;
     const xp = `${Math.floor(save.xp)} / ${xpToNext(save.level)}`;
     mount(
       container,
@@ -53,9 +56,10 @@ export function renderHeroSheet(container, ctx) {
           },
           'Hero',
         ),
-        tab === 'gear' ? gearTab(animate) : statsTab(),
+        h('div', { class: 'ar-panel__body' }, tab === 'gear' ? gearTab(animate) : statsTab()),
       ),
     );
+    if (sameView) container.querySelector('.ar-panel__body').scrollTop = scroll;
     if (animate) celebrate(animate);
   }
 
