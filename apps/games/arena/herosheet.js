@@ -203,11 +203,11 @@ export function renderHeroSheet(container, ctx) {
             const better = String(r.now) !== String(r.next);
             return h(
               'tr',
-              { class: `${r.special ? 'is-special' : ''}${better ? '' : ' is-same'}` },
+              { class: `${r.special ? 'is-special' : ''}${better ? '' : ' is-same'}`, 'data-label': r.label },
               h('th', { scope: 'row' }, r.label, r.special ? h('span', { class: 'ar-new' }, 'New') : null),
-              h('td', { class: 'ar-forge__now' }, String(r.now)),
+              h('td', { class: 'ar-forge__now' }, h('span', { class: 'ar-forge__val' }, String(r.now))),
               h('td', { class: 'ar-forge__arrow', 'aria-hidden': 'true' }, '→'),
-              h('td', { class: 'ar-forge__next' }, String(r.next), better && typeof r.now === 'number' ? h('span', { class: 'ar-forge__diff' }, ` +${r.next - r.now}`) : null),
+              h('td', { class: 'ar-forge__next' }, h('span', { class: 'ar-forge__val' }, String(r.next)), better && typeof r.now === 'number' ? h('span', { class: 'ar-forge__diff' }, ` +${r.next - r.now}`) : null),
             );
           }),
         ),
@@ -233,17 +233,40 @@ export function renderHeroSheet(container, ctx) {
     return card;
   }
 
-  /** After an upgrade: flash, sparks, the new level counting in, numbers rolling to their new values. */
+  /**
+   * After an upgrade, in place: the level badge pops, the new pip lights up,
+   * sparks fly, and the numbers in the table roll from their old values to the
+   * new ones (the cells that changed glow for a moment).
+   */
   function celebrate({ rows, goldFrom }) {
     const card = container.querySelector('.ar-forge');
     if (!card) return;
-    const gained = h(
-      'div',
-      { class: 'ar-forge__gained', role: 'status' },
-      h('strong', null, 'Upgraded!'),
-      ...rows.filter((r) => String(r.now) !== String(r.next)).map((r) => h('span', null, `${r.label}: ${r.now} → `, h('b', { class: 'ar-count', 'data-from': String(r.now), 'data-to': String(r.next) }, String(r.next)))),
-    );
-    card.insertBefore(gained, card.querySelector('.ar-forge__table') ?? card.querySelector('.ar-forge__max'));
+    const level = card.querySelector('.ar-forge__level').textContent;
+    card.append(h('span', { class: 'ar-sr', role: 'status' }, `Upgraded to ${level}.`));
+    const before = new Map(rows.map((r) => [r.label, r]));
+    const rolling = [];
+    for (const tr of card.querySelectorAll('.ar-forge__table tr[data-label]')) {
+      const old = before.get(tr.dataset.label);
+      if (!old) continue;
+      const [now, next] = tr.querySelectorAll('.ar-forge__val');
+      // The old "next" is what "now" has become; the new "next" grew from the old one.
+      for (const [el, from] of [
+        [now, old.now],
+        [next, old.next],
+      ]) {
+        if (String(from) === el.textContent) continue;
+        el.dataset.from = String(from);
+        el.dataset.to = el.textContent;
+        el.parentElement.classList.add('is-bumped');
+        rolling.push(el);
+      }
+    }
+    const gold = container.querySelector('.ar-goldvalue');
+    if (gold) {
+      gold.dataset.from = String(goldFrom);
+      gold.dataset.to = gold.textContent;
+      rolling.push(gold);
+    }
     if (reduceMotion()) return;
     card.classList.add('is-upgraded');
     const burst = h('div', { class: 'ar-sparks', 'aria-hidden': 'true' });
@@ -253,13 +276,7 @@ export function renderHeroSheet(container, ctx) {
       burst.append(h('span', { class: 'ar-spark', style: { '--dx': `${Math.cos(a) * d}px`, '--dy': `${Math.sin(a) * d}px`, '--delay': `${Math.random() * 0.12}s` } }));
     }
     card.querySelector('.ar-forge__head').append(burst);
-    countUp(gained.querySelectorAll('.ar-count'));
-    const gold = container.querySelector('.ar-goldvalue');
-    if (gold) {
-      gold.dataset.from = String(goldFrom);
-      gold.dataset.to = gold.textContent;
-      countUp([gold]);
-    }
+    countUp(rolling);
     setTimeout(() => burst.remove(), 1400);
   }
 

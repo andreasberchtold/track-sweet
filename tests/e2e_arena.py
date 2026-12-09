@@ -184,7 +184,9 @@ def main():
             expect(forge.locator(".ar-forge__step")).to_have_text("What +1 gives you")
             expect(forge.locator("tr", has_text="Damage per hit")).to_be_visible()
             forge.get_by_role("button", name="Upgrade to +1 for 20 gold").click()
-            expect(forge.locator(".ar-forge__gained")).to_contain_text("Upgraded!")
+            expect(forge.get_by_role("status")).to_have_text("Upgraded to +1.")
+            expect(forge.locator("td.is-bumped").first).to_be_visible()  # the numbers roll up in place
+            expect(forge.locator(".ar-forge__gained")).to_have_count(0)
             expect(forge.locator(".ar-forge__level")).to_have_text("+1")
             expect(forge.locator(".ar-forge__step")).to_have_text("What +2 gives you")
             assert page.evaluate(f"{GAME}.save.weapons.spark") == 1 and page.evaluate(f"{GAME}.save.gold") == 480

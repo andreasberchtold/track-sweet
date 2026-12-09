@@ -1387,27 +1387,6 @@ body.gm-fullscreen .pa-toasts {
   color: var(--ar-ink-2);
 }
 
-.ar-forge__gained {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--staff) 18%, transparent);
-  font-size: 0.88rem;
-  animation: ar-in 0.3s ease-out;
-}
-
-.ar-forge__gained strong {
-  width: 100%;
-  font: 800 1.05rem/1 var(--font-display);
-  color: var(--staff);
-}
-
-.ar-forge__gained b {
-  color: #fff;
-}
-
 .ar-forge.is-upgraded {
   animation: ar-forge 0.7s ease-out;
 }
@@ -1986,4 +1965,45 @@ body.gm-fullscreen .pa-toasts {
   border-top-width: 12px;
   border-bottom-width: 12px;
   border-left: 20px solid #ffb347;
+}
+
+/* After an upgrade the changed numbers glow for a moment while they roll up. */
+.ar-forge__table td.is-bumped {
+  animation: ar-bump 1.1s ease-out;
+}
+
+.ar-forge__table td.is-bumped .ar-forge__val {
+  display: inline-block;
+  animation: ar-bump-text 0.6s ease-out;
+}
+
+@keyframes ar-bump {
+  0%,
+  35% {
+    background: color-mix(in srgb, var(--staff) 30%, transparent);
+    color: #fff;
+  }
+}
+
+@keyframes ar-bump-text {
+  40% {
+    transform: scale(1.18);
+    color: #7fe0a0;
+  }
+}
+
+.ar-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ar-forge__table td.is-bumped,
+  .ar-forge__table td.is-bumped .ar-forge__val {
+    animation: none;
+  }
 }
