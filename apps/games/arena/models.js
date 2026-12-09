@@ -55,14 +55,25 @@ export function hero() {
   gem.position.set(0, 1.18, 0.33);
   gem.visible = false;
 
-  const staff = new THREE.Group();
-  staff.position.set(0.48, 0.95, 0.12);
-  staff.add(mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.5, 6), mat('#7a4f2c'), 0, 0, 0));
-  const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.13, 1), new THREE.MeshBasicMaterial({ color: '#c8bdff' }));
-  orb.position.y = 0.8;
-  staff.add(orb);
+  // The hand holds the weapon; it swings (melee) or flicks (staffs).
+  const hand = new THREE.Group();
+  hand.position.set(0.48, 0.95, 0.12);
+  const tip = new THREE.Object3D(); // where bolts start
 
-  group.add(legL, legR, body, skirt, belt, hem, head, hatHolder, gem, staff);
+  group.add(legL, legR, body, skirt, belt, hem, head, hatHolder, gem, hand);
+
+  let weapon = null;
+  function setWeapon(type, colour) {
+    if (weapon) {
+      hand.remove(weapon);
+      weapon.traverse((m) => m.isMesh && (m.geometry.dispose(), m.material.dispose()));
+    }
+    weapon = weaponModel(type, colour);
+    weapon.add(tip);
+    tip.position.copy(weapon.userData.tip);
+    hand.add(weapon);
+  }
+  setWeapon('spark', '#c8bdff');
 
   let hat = null;
   function setLook(look) {
@@ -91,7 +102,55 @@ export function hero() {
     if (hat) hatHolder.add(hat);
   }
   setLook(DEFAULT_LOOK);
-  return { group, legL, legR, staff, orb, setLook };
+  return { group, legL, legR, hand, tip, setLook, setWeapon };
+}
+
+/**
+ * A weapon in the hero's hand (the hand is at the origin): a staff with a
+ * glowing orb, or a sword, axe or hammer. userData.tip is where bolts start.
+ */
+export function weaponModel(id, colour) {
+  const g = new THREE.Group();
+  const wood = mat('#7a4f2c');
+  const metal = mat(colour, { roughness: 0.35, metalness: 0.6 });
+  if (id === 'sword') {
+    g.add(mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.28, 6), mat('#4a3020'), 0, 0, 0));
+    g.add(mesh(new THREE.BoxGeometry(0.32, 0.05, 0.08), mat('#c9a64a', { metalness: 0.5, roughness: 0.4 }), 0, 0.15, 0));
+    const blade = mesh(new THREE.BoxGeometry(0.09, 0.95, 0.025), metal, 0, 0.64, 0);
+    g.add(blade, mesh(new THREE.ConeGeometry(0.064, 0.14, 4), metal, 0, 1.18, 0).rotateY(Math.PI / 4));
+    g.rotation.x = 0.35;
+    g.userData.tip = new THREE.Vector3(0, 1.1, 0);
+  } else if (id === 'axe') {
+    g.add(mesh(new THREE.CylinderGeometry(0.04, 0.045, 1.25, 6), wood, 0, 0.35, 0));
+    const head = mesh(new THREE.BoxGeometry(0.42, 0.34, 0.05), metal, 0.2, 0.85, 0);
+    g.add(head, mesh(new THREE.BoxGeometry(0.1, 0.16, 0.08), mat('#5a5560'), -0.04, 0.85, 0));
+    g.rotation.x = 0.3;
+    g.userData.tip = new THREE.Vector3(0.3, 0.85, 0);
+  } else if (id === 'hammer') {
+    g.add(mesh(new THREE.CylinderGeometry(0.045, 0.05, 1.2, 6), wood, 0, 0.3, 0));
+    g.add(mesh(new THREE.BoxGeometry(0.46, 0.28, 0.28), metal, 0, 0.92, 0), mesh(new THREE.BoxGeometry(0.5, 0.06, 0.32), mat('#5a5560'), 0, 0.92, 0));
+    g.rotation.x = 0.3;
+    g.userData.tip = new THREE.Vector3(0, 0.92, 0);
+  } else {
+    g.add(mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.5, 6), wood, 0, 0, 0));
+    const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.13, 1), new THREE.MeshBasicMaterial({ color: colour }));
+    orb.position.y = 0.8;
+    g.add(orb);
+    g.userData.tip = new THREE.Vector3(0, 0.8, 0);
+  }
+  return g;
+}
+
+/** A swing: a fading crescent on the ground in front of the hero, `arc` degrees wide. */
+export function slashArc(colour, radius, arc) {
+  const a = (arc * Math.PI) / 180;
+  const m = new THREE.Mesh(
+    new THREE.RingGeometry(radius * 0.45, radius, 28, 1, Math.PI / 2 - a / 2, a),
+    new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),
+  );
+  m.rotation.x = -Math.PI / 2;
+  m.position.y = 0.7;
+  return m;
 }
 
 /** A hat, sitting on a head at y = 0 (the head's centre). */

@@ -2,6 +2,7 @@
 // leaving. Nothing here changes the game itself; that is the Hero screen.
 
 import { h, mount } from '../../../core/dom.js';
+import { panelHead } from './ui.js';
 
 /**
  * ctx: { message, settings: { sound, map }, fullscreen: { supported, active },
@@ -49,12 +50,7 @@ export function renderSettings(container, { message, settings, fullscreen, actio
     h(
       'div',
       { class: 'ar-panel ar-settings', role: 'dialog', 'aria-label': 'Settings' },
-      h(
-        'div',
-        { class: 'ar-panel__head' },
-        h('h2', { class: 'ar-panel__title' }, 'Settings'),
-        h('button', { class: 'ar-btn ar-btn--primary', type: 'button', onclick: actions.close }, 'Back to the game'),
-      ),
+      panelHead({ title: 'Settings', onClose: actions.close }),
       message && h('p', { class: 'ar-message', role: 'status' }, message),
       h('div', { class: 'ar-settings__group' }, toggle('Sound effects', settings.sound, actions.setSound), toggle('Map in the corner', settings.map, actions.setMap)),
       fullscreen.supported && h('button', { class: 'ar-btn', type: 'button', onclick: actions.fullscreen }, fullscreen.active ? 'Leave full screen' : 'Full screen (hide the browser bars)'),
@@ -73,5 +69,5 @@ export function renderSettings(container, { message, settings, fullscreen, actio
       h('button', { class: 'ar-btn', type: 'button', onclick: actions.leave }, 'Leave to games'),
     ),
   );
-  container.querySelector('.ar-btn--primary').focus({ preventScroll: true });
+  container.querySelector('.ar-close').focus({ preventScroll: true });
 }

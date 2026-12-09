@@ -6,6 +6,8 @@ import { h, mount } from '../../../core/dom.js';
 import { ITEMS, RARITIES, SLOTS, SLOT_NAMES, STATS, compareItem, price, shopStock } from './gear.js';
 import { WORLDS, unlockedWorlds } from './worlds/index.js';
 import { lookColour, slotIcon } from './icons.js';
+import { WEAPONS } from './weapons.js';
+import { panelHead, tabs } from './ui.js';
 
 /** ctx: { save, actions: { close, buy(id, price) -> bool, setLook(slot, id|null|'none'), equip(slot, id), preview(on) } } */
 export function renderShop(container, ctx) {
@@ -21,42 +23,30 @@ export function renderShop(container, ctx) {
       h(
         'div',
         { class: `ar-panel ar-panel--wide ar-shop${tab === 'looks' ? ' ar-panel--docked' : ''}`, role: 'dialog', 'aria-label': 'Merchant' },
-        h(
-          'div',
-          { class: 'ar-panel__head' },
-          h('div', null, h('h2', { class: 'ar-panel__title' }, 'Merchant'), h('p', { class: 'ar-panel__meta' }, tab === 'buy' ? 'Common and rare gear from every world you have opened.' : 'Wear one item, show another: looks cost nothing.')),
-          h('span', { class: 'ar-chip ar-gold' }, h('span', { class: 'ar-gold__coin' }), String(save.gold)),
-          h('button', { class: 'ar-btn ar-btn--primary', type: 'button', onclick: close }, 'Back to the game'),
-        ),
-        h(
-          'div',
-          { class: 'ar-tabs', role: 'tablist' },
+        panelHead({
+          title: 'Merchant',
+          meta: tab === 'buy' ? 'Gear from every world you have opened, and a sword.' : 'Wear one item, show another. Looks cost nothing.',
+          gold: save.gold,
+          onClose: close,
+        }),
+        tabs(
           [
-            ['buy', 'Buy gear'],
+            ['buy', 'Buy'],
             ['looks', 'Looks'],
-          ].map(([id, label]) =>
-            h(
-              'button',
-              {
-                class: `ar-tab${tab === id ? ' is-on' : ''}`,
-                type: 'button',
-                role: 'tab',
-                'aria-selected': String(tab === id),
-                onclick: () => {
-                  tab = id;
-                  message = null;
-                  draw();
-                },
-              },
-              label,
-            ),
-          ),
+          ],
+          tab,
+          (t) => {
+            tab = t;
+            message = null;
+            draw();
+          },
+          'Merchant',
         ),
         message && h('p', { class: 'ar-message', role: 'status' }, message),
         tab === 'buy' ? buyList() : looks(),
       ),
     );
-    container.querySelector('.ar-btn--primary').focus({ preventScroll: true });
+    container.querySelector('.ar-close').focus({ preventScroll: true });
   }
 
   function close() {
@@ -126,9 +116,39 @@ export function renderShop(container, ctx) {
       ),
     );
     const sealed = WORLDS.filter((w) => !open.includes(w.id));
+    const weapons = Object.entries(WEAPONS)
+      .filter(([, w]) => w.price)
+      .map(([id, w]) =>
+        h(
+          'li',
+          { class: 'ar-item' },
+          h('span', { class: 'ar-item__icon' }, slotIcon(id, w.color, undefined, 28)),
+          h('div', { class: 'ar-item__text' }, h('span', { class: 'ar-item__name' }, w.name), h('span', { class: 'ar-item__desc' }, 'Melee: hits hard and blocks part of the damage, but you have to get close.')),
+          save.weapons[id] !== undefined
+            ? h('span', { class: 'ar-tag' }, 'Owned')
+            : h(
+                'button',
+                {
+                  class: 'ar-btn ar-btn--small ar-btn--gold',
+                  type: 'button',
+                  disabled: save.gold < w.price,
+                  'aria-label': `Buy ${w.name} for ${w.price} gold`,
+                  onclick: () => {
+                    if (actions.buyWeapon(id, w.price)) {
+                      message = `Bought: ${w.name}. Equip it in the Hero screen under Weapon.`;
+                      draw();
+                    }
+                  },
+                },
+                h('span', { class: 'ar-gold__coin' }),
+                `${w.price}`,
+              ),
+        ),
+      );
     return h(
       'div',
       { class: 'ar-shop__buy' },
+      h('section', { class: 'ar-shop__world' }, h('h3', { class: 'ar-panel__sub' }, 'Weapons'), h('ul', { class: 'ar-list' }, weapons)),
       groups,
       sealed.length ? h('p', { class: 'ar-panel__note' }, `More wares once you reach the ${sealed.map((w) => w.name).join(', ')}. Epic and legendary gear only drops from enemies and bosses.`) : null,
     );

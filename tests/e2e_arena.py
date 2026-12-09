@@ -127,9 +127,18 @@ def main():
             expect(settings).to_have_count(0)
             page.get_by_role("button", name="Hero").click()
             hero = page.get_by_role("dialog", name="Hero")
-            expect(hero.get_by_role("tab")).to_have_count(5)
+            expect(hero.locator(".ar-slot")).to_have_count(5)
             expect(hero.get_by_text("Sound effects")).to_have_count(0)
-            page.keyboard.press("Escape")
+            hero.get_by_role("tab", name="Stats").click()
+            expect(hero.get_by_text("Damage per second")).to_be_visible()
+            expect(hero.locator(".ar-slot")).to_have_count(0)
+            hero.get_by_role("tab", name="Equipment").click()
+            # Closing: the ✕, or a tap beside the screen.
+            hero.get_by_role("button", name="Close").click()
+            expect(hero).to_have_count(0)
+            page.get_by_role("button", name="Hero").click()
+            page.mouse.click(406, 855)
+            expect(page.get_by_role("dialog", name="Hero")).to_have_count(0)
 
             # 4. A fight near the clearing.
             go_near(page, "slime", 7)
@@ -174,7 +183,7 @@ def main():
             expect(forge.locator(".ar-forge__step")).to_have_text("What +2 gives you")
             assert page.evaluate(f"{GAME}.save.weapons.spark") == 1 and page.evaluate(f"{GAME}.save.gold") == 480
             shot(page, "1-upgrade")
-            hero.get_by_role("button", name="Back to the game").click()
+            hero.get_by_role("button", name="Close").click()
             expect(page.locator(".ar-banner")).to_have_text("Apprentice staff +1")
 
             # 7. The merchant: buy, equip, and change a look.
@@ -192,15 +201,51 @@ def main():
             shop.locator(".ar-looks__slot", has_text="Hat").get_by_role("button", name="No hat").click()
             assert page.evaluate(f"{GAME}.save.looks.hat") == "none"
             shot(page, "2-looks")
+            # A sword from the merchant: melee.
+            page.evaluate(f"{GAME}.save.gold = 200")
+            shop.get_by_role("tab", name="Buy").click()
+            shop.get_by_role("button", name="Buy Iron sword for 60 gold").click()
+            expect(shop.get_by_role("status")).to_contain_text("Bought: Iron sword")
             page.keyboard.press("Escape")
             expect(shop).to_have_count(0)
+            page.keyboard.press("KeyI")
+            hero = page.get_by_role("dialog", name="Hero")
+            hero.locator(".ar-slot").first.click()
+            hero.locator(".ar-item", has_text="Iron sword").get_by_role("button", name="Equip").click()
+            expect(hero.locator(".ar-forge__name")).to_have_text("Iron sword")
+            expect(hero.locator("tr", has_text="Damage blocked")).to_be_visible()
+            page.keyboard.press("Escape")
+            assert page.evaluate(f"{GAME}.stats.melee") and page.evaluate(f"{GAME}.stats.block") > 0
+            expect(page.locator(".ar-weaponpill")).to_contain_text("Iron sword")
+            kills = page.evaluate(f"{GAME}.save.kills")
+            go_near(page, "slime", 3)
+            wait_until(page, f"{GAME}.save.kills >= {kills + 2}", 25000)
+            shot(page, "2b-sword")
+
+            # 7b. Chasing: anger builds out of reach; back in the clearing they give up,
+            # walk home with their damage, and only heal once they are home.
+            put(page, 0, 0)
+            wait_until(page, f"{GAME}.enemies.every((e) => e.state !== 'chase')", 15000)
+            target = go_near(page, "slime", 4)
+            wait_until(page, f"{GAME}.enemies.some((e) => e.state === 'chase')", 5000)
+            page.evaluate(f"(() => {{ const e = {GAME}.enemies.find((x) => x.id === '{target}'); e.hp = Math.round(e.maxHp / 2); }})()")
+            page.evaluate(f"(() => {{ const me = {GAME}.save.player; const e = {GAME}.enemies.find((x) => x.id === '{target}'); const r = Math.hypot(e.x, e.z); me.x = e.x * (r + 14) / r; me.z = e.z * (r + 14) / r; }})()")
+            wait_until(page, f"{GAME}.enemies.find((x) => x.id === '{target}').rage > 0.4", 15000)
+            assert page.evaluate(f"{GAME}.enemies.find((x) => x.id === '{target}').state") == "chase", "gave up while the hero was close"
+            put(page, 0, 0)
+            wait_until(page, f"{GAME}.enemies.find((x) => x.id === '{target}').state === 'return'", 10000)
+            hp = page.evaluate(f"{GAME}.enemies.find((x) => x.id === '{target}').hp")
+            maxhp = page.evaluate(f"{GAME}.enemies.find((x) => x.id === '{target}').maxHp")
+            assert hp <= maxhp * 0.55, f"healed while walking home: {hp} of {maxhp}"
+            wait_until(page, f"{GAME}.enemies.find((x) => x.id === '{target}').state === 'idle'", 20000)
+            wait_until(page, f"(() => {{ const e = {GAME}.enemies.find((x) => x.id === '{target}'); return e.hp === e.maxHp; }})()", 20000)
 
             # 8. The boss: strong hero from a savegame, slam warnings, then the gate opens.
             strong = {"game": "arena", "version": 2, "save": {"version": 2, "level": 30, "gold": 100, "world": "forest", "player": {"x": 0, "z": -24},
                       "weapons": {"spark": 0, "ember": 10}, "equipped": "ember", "items": ["forest-hat-rare"], "gear": {"hat": "forest-hat-rare"}}}
             dialog = load_file(page, strong)
             expect(dialog.get_by_role("status")).to_contain_text("Savegame loaded: level 30 in the Whispering Forest")
-            dialog.get_by_role("button", name="Back to the game").click()
+            dialog.get_by_role("button", name="Close").click()
             ready(page)
             expect(page.locator(".ar-weaponpill")).to_contain_text("Ember staff +10")
             put(page, 0, -28)

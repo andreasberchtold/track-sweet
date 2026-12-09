@@ -15,21 +15,25 @@ import * as THREE from '../lib/three/three.module.min.js';
 import { h, mount as mountNodes } from '../../../core/dom.js';
 import { downloadJSON } from '../../../core/util.js';
 import {
-  ATTACK_RANGE,
+  ATTACK_SLOW,
   BOSS_RESPAWN,
+  HOME_HEAL,
   PLAYER_RADIUS,
   RESPAWN_TIME,
   SAFE_RADIUS,
   SLAM,
   bossStats,
   campLayout,
+  chaseSpeed,
   chainTargets,
   difficulty,
   distance,
   enemyStats,
+  giveUpTimer,
   goldReward,
   keepInWorld,
   nearestN,
+  nextRage,
   playerStats,
   pushOut,
   within,
@@ -42,7 +46,7 @@ import { ITEMS, RARITIES, rollBossDrop, rollEnemyDrop, sellValue } from './gear.
 import { SAVE_ID, exportFile, newSave, normalizeSave } from './save.js';
 import { BOSS_HOME, HOME_GATE, MERCHANT, NEXT_GATE, WORLDS, forestGates, isUnlocked, nextWorld, worldInfo, worldZones } from './worlds/index.js';
 import { bossArena, merchantStall, portalGate } from './worlds/common.js';
-import { DEFAULT_LOOK, bolt, campTimer, enemyShot, healthBar, hero, levelLabel, lightning, lootDrop, slamWarning, splashRing } from './models.js';
+import { DEFAULT_LOOK, bolt, campTimer, enemyShot, healthBar, hero, levelLabel, lightning, lootDrop, slamWarning, slashArc, splashRing } from './models.js';
 import { createInput } from './input.js';
 import { createMinimap } from './minimap.js';
 import { setSound, sfx } from './sfx.js';
@@ -181,6 +185,9 @@ export function mount({ root, store, leave }) {
   let sinceSave = 0;
   let changed = false;
   let celebrateOnClose = null;
+  let slowFor = 0; // seconds the hero is still slowed after attacking
+  let swingT = 0; // time left of the current melee swing
+  let shownWeapon = null;
   let cameraShift = 0; // moves the hero up the screen while the looks panel covers the bottom
   let zoom = 1; // the camera pulls back during a boss fight
   const cameraOffset = new THREE.Vector3();
@@ -390,8 +397,10 @@ export function mount({ root, store, leave }) {
         moved = true;
         hint.hidden = true;
       }
-      me.x += dir.x * stats.speed * dt;
-      me.z += dir.z * stats.speed * dt;
+      // Right after an attack the hero is slower: no endless shooting while running away.
+      const speed = stats.speed * (slowFor > 0 ? ATTACK_SLOW.factor : 1);
+      me.x += dir.x * speed * dt;
+      me.z += dir.z * speed * dt;
       pushOut(me, PLAYER_RADIUS, world.obstacles);
       keepInWorld(me, PLAYER_RADIUS);
       me.facing = turnTowards(me.facing, Math.atan2(dir.x, dir.z), dt * 12);
@@ -402,12 +411,16 @@ export function mount({ root, store, leave }) {
     }
     save.hp = Math.min(stats.maxHp, save.hp + stats.regen * dt);
 
-    // Attack whatever is nearest and in range.
+    // Attack whatever is nearest and in reach.
     cooldown -= dt;
-    const targets = nearestN(me, enemies, ATTACK_RANGE, stats.targets);
+    slowFor -= dt;
+    swingT = Math.max(0, swingT - dt);
+    const targets = stats.melee ? nearestN(me, enemies.filter((e) => distance(me, e) <= stats.range + e.radius), Infinity, 1) : nearestN(me, enemies, stats.range, stats.targets);
     if (targets.length && cooldown <= 0) {
       cooldown = stats.cooldown;
-      attack(targets);
+      slowFor = ATTACK_SLOW.time;
+      if (stats.melee) swing(targets[0]);
+      else attack(targets);
     }
     if (targets.length && !moving) me.facing = turnTowards(me.facing, Math.atan2(targets[0].x - me.x, targets[0].z - me.z), dt * 10);
 
@@ -428,8 +441,8 @@ export function mount({ root, store, leave }) {
 
   function attack(targets) {
     const colour = WEAPONS[save.equipped].color;
-    player.staff.rotation.x = -0.6; // a little swing, eased back in render()
-    const from = player.orb.getWorldPosition(new THREE.Vector3());
+    player.hand.rotation.x = -0.6; // a little flick, eased back in render()
+    const from = player.tip.getWorldPosition(new THREE.Vector3());
     if (stats.chains) {
       const chain = chainTargets(targets[0], enemies, stats.chains, stats.chainRange);
       const line = lightning([from, ...chain.map((e) => new THREE.Vector3(e.x, 0.8, e.z))], colour);
@@ -493,7 +506,50 @@ export function mount({ root, store, leave }) {
     for (const other of enemies) {
       if (other.camp === e.camp && other.hp > 0 && other.state === 'idle') other.state = 'chase';
     }
-    if (e.hp > 0 && e.state !== 'return') e.state = 'chase';
+    if (e.hp > 0) e.state = 'chase';
+  }
+
+  /** A melee swing: the target and others in front of the hero inside the arc; the hammer also shakes the ground. */
+  function swing(target) {
+    const me = save.player;
+    const face = Math.atan2(target.x - me.x, target.z - me.z);
+    me.facing = face;
+    swingT = 0.28;
+    const half = (stats.arc * Math.PI) / 360;
+    const inArc = enemies
+      .filter((e) => e.hp > 0 && e !== target && distance(me, e) <= stats.range + e.radius)
+      .filter((e) => Math.abs(angleDiff(Math.atan2(e.x - me.x, e.z - me.z), face)) <= half)
+      .sort((a, b) => distance(me, a) - distance(me, b))
+      .slice(0, stats.targets - 1);
+    const hit = [target, ...inArc];
+    const colour = WEAPONS[save.equipped].color;
+    const arc = slashArc(colour, stats.range + 0.6, Math.max(stats.arc, 60));
+    const holder = new THREE.Group();
+    holder.add(arc);
+    holder.position.set(me.x, 0, me.z);
+    holder.rotation.y = face + Math.PI;
+    world.scene.add(holder);
+    effects.push({ mesh: holder, fade: arc.material, age: 0, life: 0.22, kind: 'slash' });
+    sfx.swing();
+    const shaken = stats.splash ? within(target, enemies, stats.splash.radius).filter((e) => !hit.includes(e)) : [];
+    for (const e of hit) hitEnemy(e, stats.hit);
+    if (stats.splash) {
+      for (const e of shaken) hitEnemy(e, Math.max(1, Math.round(stats.hit * stats.splash.share)));
+      addRing(target, colour, stats.splash.radius, 0.35);
+      frame.classList.remove('is-shaking');
+      void frame.offsetWidth;
+      frame.classList.add('is-shaking');
+    }
+    if (stats.knockback) {
+      for (const e of [...hit, ...shaken]) {
+        if (e.hp <= 0 || e.boss) continue;
+        const d = distance(me, e) || 1;
+        e.x += ((e.x - me.x) / d) * stats.knockback;
+        e.z += ((e.z - me.z) / d) * stats.knockback;
+        pushOut(e, e.radius, world.obstacles);
+        keepInWorld(e, e.radius);
+      }
+    }
   }
 
   function defeat(e) {
@@ -668,6 +724,8 @@ export function mount({ root, store, leave }) {
       hitIn: 0.6,
       shootIn: 1,
       slamIn: SLAM.every,
+      rage: 0,
+      giveUp: 0,
       flash: 0,
       dying: 0,
       respawnIn: 0,
@@ -684,7 +742,7 @@ export function mount({ root, store, leave }) {
       if (e.dying) e.dying += dt;
       e.respawnIn -= dt;
       if (e.respawnIn <= 0 && Math.hypot(me.x - e.homeX, me.z - e.homeZ) > RESPAWN_CLEARANCE) {
-        Object.assign(e, { x: e.homeX, z: e.homeZ, hp: e.maxHp, state: 'idle', dying: 0, age: 0, hitIn: 0.6, slamIn: SLAM.every });
+        Object.assign(e, { x: e.homeX, z: e.homeZ, hp: e.maxHp, state: 'idle', dying: 0, age: 0, hitIn: 0.6, slamIn: SLAM.every, rage: 0, giveUp: 0 });
       }
       return;
     }
@@ -695,19 +753,43 @@ export function mount({ root, store, leave }) {
     const fromHome = Math.hypot(e.x - e.homeX, e.z - e.homeZ);
 
     if (e.state === 'idle') {
+      // Calm at home: heals slowly, wakes up when the hero comes close.
+      if (e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * HOME_HEAL * dt);
       if (d < e.aggro) provoke(e);
       else {
         e.bob += dt * 2;
         return;
       }
     }
-    if (e.state === 'chase' && fromHome > e.leash) e.state = 'return';
+    if (e.state === 'return' && d < e.aggro) provoke(e); // walking home, but still watching
+
+    if (e.state === 'chase') {
+      // Gives up only when the hero is really gone, or safe in the clearing.
+      const heroInClearing = Math.hypot(me.x, me.z) < SAFE_RADIUS - 0.5;
+      const g = giveUpTimer(e.giveUp, dt, { distance: d, heroInClearing });
+      e.giveUp = g.timer;
+      if (g.giveUp) {
+        e.state = 'return';
+        e.rage = 0;
+        if (e.boss) bossBar.hidden = true;
+      }
+    }
 
     if (e.state === 'chase') {
       const reach = e.radius + PLAYER_RADIUS;
       const keepAway = e.ranged ? e.ranged.range * 0.85 : 0;
-      if (d > Math.max(reach, keepAway)) step(e, me.x, me.z, Math.min(e.speed * dt, d - Math.max(reach, keepAway)));
-      else if (!e.ranged && e.hitIn <= 0) {
+      const stop = Math.max(reach, keepAway);
+      e.rage = nextRage(e.rage, dt, d <= stop + 0.3);
+      if (d > stop) {
+        step(e, me.x, me.z, Math.min(chaseSpeed(e.speed, e.rage) * dt, d - stop));
+        // The clearing is safe: enemies stop at its edge.
+        const r = Math.hypot(e.x, e.z);
+        const edge = SAFE_RADIUS + e.radius;
+        if (r < edge) {
+          e.x *= edge / Math.max(r, 0.01);
+          e.z *= edge / Math.max(r, 0.01);
+        }
+      } else if (!e.ranged && e.hitIn <= 0) {
         e.hitIn = e.hitEvery;
         hurtPlayer(e.damage);
       }
@@ -732,14 +814,11 @@ export function mount({ root, store, leave }) {
       }
       e.facing = Math.atan2(me.x - e.x, me.z - e.z);
     } else if (e.state === 'return') {
-      // Walks home and heals on the way; ignores the hero until it is back.
-      e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.25 * dt);
-      if (e.boss) bossBar.hidden = true;
+      // Walks home with the damage it has taken; heals only once it is back (see idle).
       if (fromHome < 0.3) {
         e.state = 'idle';
-        e.hp = e.maxHp;
       } else {
-        step(e, e.homeX, e.homeZ, Math.min(e.speed * 1.4 * dt, fromHome));
+        step(e, e.homeX, e.homeZ, Math.min(e.speed * dt, fromHome));
         e.facing = Math.atan2(e.homeX - e.x, e.homeZ - e.z);
       }
     }
@@ -833,8 +912,9 @@ export function mount({ root, store, leave }) {
 
   // ---- the hero gets hurt ---------------------------------------------------
 
-  function hurtPlayer(damage) {
+  function hurtPlayer(raw) {
     if (panel || loading) return;
+    const damage = Math.max(1, Math.round(raw * (1 - stats.block))); // melee weapons block part of it
     save.hp -= damage;
     pop(`-${damage}`, save.player.x, 2.3, save.player.z, 'ar-pop--hurt');
     sfx.hurt();
@@ -897,6 +977,11 @@ export function mount({ root, store, leave }) {
     return true;
   }
 
+  // A tap beside a screen closes it (not the "Defeated" message).
+  overlay.addEventListener('click', (event) => {
+    if (event.target === overlay && panel && panel !== 'dead') closePanel();
+  });
+
   function closePanel() {
     panel = null;
     cameraShift = 0;
@@ -951,6 +1036,15 @@ export function mount({ root, store, leave }) {
           if (save.items.includes(id) || save.gold < price) return false;
           save.gold -= price;
           save.items.push(id);
+          sfx.coins();
+          persist();
+          updateHud();
+          return true;
+        },
+        buyWeapon(id, price) {
+          if (save.weapons[id] !== undefined || save.gold < price) return false;
+          save.gold -= price;
+          save.weapons[id] = 0;
           sfx.coins();
           persist();
           updateHud();
@@ -1075,7 +1169,14 @@ export function mount({ root, store, leave }) {
     player.legL.rotation.x = moving ? swing : player.legL.rotation.x * 0.8;
     player.legR.rotation.x = moving ? -swing : player.legR.rotation.x * 0.8;
     p.position.y = moving ? Math.abs(Math.cos(walk)) * 0.06 : 0;
-    player.staff.rotation.x *= 0.85;
+    if (swingT > 0) {
+      // A melee swing: the weapon sweeps from the right across the front.
+      const t = 1 - swingT / 0.28;
+      player.hand.rotation.set(-0.4 - 1.3 * Math.sin(Math.PI * t), 1.1 - 2.4 * t, 0);
+    } else {
+      player.hand.rotation.x *= 0.85;
+      player.hand.rotation.y *= 0.8;
+    }
     p.rotation.z = panel === 'dead' ? Math.min(Math.PI / 2, p.rotation.z + dt * 4) : 0;
     if (world.heroLight) world.heroLight.position.set(me.x, 3, me.z + 1);
 
@@ -1091,7 +1192,8 @@ export function mount({ root, store, leave }) {
         continue;
       }
       if (fx.kind === 'ring') fx.mesh.scale.setScalar(0.3 + t * 0.7);
-      fx.mesh.material.opacity = 1 - t;
+      if (fx.kind === 'slash') fx.mesh.scale.setScalar(0.85 + t * 0.25);
+      (fx.fade ?? fx.mesh.material).opacity = (fx.kind === 'slash' ? 0.75 : 1) * (1 - t);
     }
     if (!panel) world.update?.(dt, me);
 
@@ -1146,18 +1248,16 @@ export function mount({ root, store, leave }) {
       g.position.y = active ? Math.abs(Math.sin(e.bob)) * (e.anim === 'scuttle' ? 0.04 : 0.07) : 0;
       if (e.anim === 'sway') g.rotation.z = Math.sin(e.bob * 0.4) * 0.08;
     }
-    const f = e.flash > 0 ? 0.9 : 0;
-    for (const m of e.model.materials) if (m.emissive && (f || m.userData.flashed)) {
+    // White flash when hit; a red glow that grows with anger.
+    const tint = e.flash > 0 ? 'flash' : e.rage > 0.15 ? 'rage' : null;
+    for (const m of e.model.materials) {
+      if (!m.emissive || (!tint && !m.userData.tinted)) continue;
       if (!m.userData.base) m.userData.base = { color: m.emissive.clone(), intensity: m.emissiveIntensity };
-      if (f) {
-        m.emissive.setRGB(f, f, f);
-        m.emissiveIntensity = 1;
-        m.userData.flashed = true;
-      } else {
-        m.emissive.copy(m.userData.base.color);
-        m.emissiveIntensity = m.userData.base.intensity;
-        m.userData.flashed = false;
-      }
+      if (tint === 'flash') m.emissive.setRGB(0.9, 0.9, 0.9);
+      else if (tint === 'rage') m.emissive.setRGB(0.75 * e.rage, 0.05 * e.rage, 0);
+      else m.emissive.copy(m.userData.base.color);
+      m.emissiveIntensity = tint ? 1 : m.userData.base.intensity;
+      m.userData.tinted = Boolean(tint);
     }
 
     const showInfo = e.state !== 'dead' && (d < SHOW_LABEL_WITHIN + (e.boss ? 8 : 0) || e.state === 'chase');
@@ -1244,7 +1344,10 @@ export function mount({ root, store, leave }) {
     const upgrade = save.weapons[save.equipped];
     weaponDot.style.background = WEAPONS[save.equipped].color;
     weaponText.textContent = `${WEAPONS[save.equipped].name}${upgrade ? ` +${upgrade}` : ''}`;
-    player.orb.material.color.set(WEAPONS[save.equipped].color);
+    if (shownWeapon !== save.equipped) {
+      player.setWeapon(save.equipped, WEAPONS[save.equipped].color);
+      shownWeapon = save.equipped;
+    }
   }
 
   function showBanner(text) {
@@ -1344,6 +1447,14 @@ function dispose(object) {
       }
     }
   });
+}
+
+/** The signed difference between two angles, between -π and π. */
+function angleDiff(a, b) {
+  let d = (a - b) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return d;
 }
 
 /** Turn an angle towards another by at most `step` radians, the short way round. */

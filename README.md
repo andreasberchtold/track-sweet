@@ -307,12 +307,22 @@ Worlds. Five worlds, each with its own look, light, enemies and boss:
 
 Every world has a safe clearing in the middle and three rings of camps
 that get harder outwards. Enemies wait in their camp and only fight when
-you come close or hit them (the whole camp wakes up); they follow you a
-limited distance, then walk home and heal. Their level is coloured by how
-they compare to you (grey easy, white even, orange hard, red deadly).
-Defeated enemies come back after 45 seconds (bosses after 2 minutes), once
-you are a few steps away; a quiet "↻ 32 s" at the camp shows when. Some
-enemies shoot: their shots fly straight, so moving dodges them.
+you come close or hit them (the whole camp wakes up). Their level is
+coloured by how they compare to you (grey easy, white even, orange hard,
+red deadly). Some enemies shoot: their shots fly straight, so moving dodges
+them.
+
+Chasing: an enemy that is after you keeps going. The longer it cannot
+reach you, the angrier it gets (it glows red) and the faster it runs, up
+to a bit more than twice its speed. Right after each attack the hero moves
+slower for a moment, so shooting while running away works for a while,
+not forever. An enemy gives up only when you are really gone (more than
+24 m away for 3 seconds) or back in the safe clearing (2 seconds; enemies
+stop at its edge). It then walks home with the damage it has taken, can be
+attacked again on the way (coming close wakes it again), and heals only
+once it is back at its camp. Defeated enemies come back after 45 seconds
+(bosses after 2 minutes), once you are a few steps away; a quiet "↻ 32 s"
+at the camp shows when.
 
 The boss of each world waits at the north edge in a ring of standing
 stones, in front of the gate to the next world. Bosses slam the ground: a
@@ -322,23 +332,33 @@ circle with a gate to every world (lit once opened), and every other world
 has a gate home in its clearing. The map in the corner shows camps,
 gates, the boss and the merchant.
 
-Hero screen ("Hero", or I). Gameplay only: five slots (staff, hat, robe,
-boots, amulet), your numbers, and per slot what you own. Equipment has a
-rarity (common, rare, epic, legendary) and fixed stats (health, power,
-attack speed, move speed, regeneration, luck), shown against what you wear
-in green and red. Every item also changes how the mage looks. Staffs are
-upgraded here with gold, up to +10: the card shows exactly what the next
-step gives in numbers (damage per hit, attacks per second, damage per
-second, and on some steps one more target, a bigger splash or one more
-lightning jump), and an upgrade gets a flash, sparks, a chime and the new
-numbers counting up.
+Hero screen ("Hero", or I). Gameplay only, in two tabs; ✕, Esc or a tap
+beside it closes it (the same for the merchant and the settings).
+"Equipment" has five slots (weapon, hat, robe, boots, amulet) and per slot
+what you own. Equipment has a rarity (common, rare, epic, legendary) and
+fixed stats (health, power, attack speed, move speed, regeneration, luck),
+shown against what you wear in green and red. Every item also changes how
+the mage looks. Weapons are upgraded here with gold, up to +10: the card
+shows exactly what the next step gives in numbers (damage per hit, attacks
+per second, damage per second, and on some steps one more target, a bigger
+splash or one more lightning jump, marked "New"), and an upgrade gets a
+flash, sparks, a chime and the new numbers counting up. "Stats" shows the
+hero's numbers with the weapon in hand, bonuses from equipment and
+progress.
 
-| Staff | Attack | Upgrades improve | Found |
+Weapons. Staffs attack from 9 m. Melee weapons hit harder and strike
+several enemies per swing, and block part of the damage you take, but you
+have to stand next to the enemy.
+
+| Weapon | Attack | Upgrades improve | Found |
 | --- | --- | --- | --- |
 | Apprentice staff | one bolt | damage, attack speed | from the start |
 | Twin staff | bolts at 2 to 5 enemies at once | damage, targets | boars (forest) |
 | Ember staff | fireball with splash damage | damage, splash | golems (forest) |
 | Storm staff | lightning that jumps between enemies | damage, jumps | golems (forest) |
+| Iron sword | quick swings at the enemies in front, blocks 15 % | damage, targets, block | the merchant (60 gold) |
+| War axe | wide swings all around, blocks 20 % | damage, targets, block | boars (forest) |
+| Stone hammer | heavy blow, shockwave, pushes enemies back, blocks 25 % | damage, shockwave, block | golems (forest) |
 
 Loot. Enemies drop equipment now and then (a beam of light in the rarity's
 colour; walk close to pick it up), bosses always drop a rare or epic piece
@@ -370,7 +390,8 @@ targets), `stats.js` (the hero's numbers from level, gear and staff),
 `models.js` (the hero and its looks, effects), `worlds/common.js` (ground,
 instanced decorations, particles, gates, the boss arena, the merchant) and
 one file per world (`worlds/forest.js`, ...) with its scene, enemy figures
-and boss. Screens: `herosheet.js`, `shop.js`, `settings.js`. Also
+and boss. Screens: `herosheet.js`, `shop.js`, `settings.js` (shared pieces
+in `ui.js`). Also
 `input.js`, `minimap.js`, `sfx.js` (sounds made with Web Audio) and
 `game.js` (the loop). Only the world you are in is loaded: its file is
 imported when you travel there and the previous world's scene is freed.

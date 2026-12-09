@@ -66,6 +66,12 @@ export const sfx = {
     tone(a, 180, 0, 0.9, { type: 'sine', volume: 0.1, slide: 4 });
     tone(a, 270, 0.1, 0.8, { type: 'triangle', volume: 0.05, slide: 3 });
   },
+  /** A melee swing: a short whoosh. */
+  swing() {
+    const a = audio();
+    if (!a) return;
+    tone(a, 520, 0, 0.12, { type: 'sawtooth', volume: 0.025, slide: 0.35 });
+  },
   hurt() {
     const a = audio();
     if (!a) return;

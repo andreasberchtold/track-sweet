@@ -17,12 +17,16 @@ import {
   nearestN,
   playerStats,
   pushOut,
+  RAGE,
+  chaseSpeed,
+  giveUpTimer,
+  nextRage,
   stickDirection,
   within,
   xpReward,
   xpToNext,
 } from '../apps/games/arena/logic.js';
-import { MAX_UPGRADE, rollDrop, upgradeCost, weaponEffect } from '../apps/games/arena/weapons.js';
+import { MAX_UPGRADE, isMelee, rollDrop, upgradeCost, weaponEffect } from '../apps/games/arena/weapons.js';
 import { ITEMS, RARITY_ORDER, SLOTS, bossLegendary, compareItem, gearBonus, price, rollBossDrop, rollEnemyDrop, sellValue, shopStock } from '../apps/games/arena/gear.js';
 import { damagePerSecond, heroStats, upgradePreview } from '../apps/games/arena/stats.js';
 import { BOSS_HOME, NEXT_GATE, WORLDS, forestGates, isUnlocked, nextWorld, unlockedWorlds, worldZones } from '../apps/games/arena/worlds/index.js';
@@ -210,4 +214,47 @@ test('steering and helpers', () => {
   assert.ok(Math.abs(p.x - 1.5) < 1e-9);
   assert.equal(formatTime(65.4), '1:05');
   assert.equal(formatTime(3725), '1:02:05');
+});
+
+test('melee weapons: close range, several enemies per swing, they block damage', () => {
+  assert.ok(isMelee('sword') && isMelee('axe') && isMelee('hammer') && !isMelee('spark'));
+  const sword = weaponEffect('sword', 0);
+  assert.ok(sword.range < 3 && sword.block > 0 && sword.targets === 2 && sword.arc > 90);
+  assert.deepEqual([0, 3, 4, 8, 10].map((u) => weaponEffect('sword', u).targets), [2, 2, 3, 4, 4]);
+  assert.ok(weaponEffect('axe', 0).arc > 180);
+  assert.ok(weaponEffect('hammer', 0).knockback > 0 && weaponEffect('hammer', 0).splash);
+  const save = { level: 10, gear: {}, weapons: { spark: 0, sword: 3, hammer: 0 }, equipped: 'sword' };
+  const melee = heroStats(save);
+  const staff = heroStats(save, { equipped: 'spark' });
+  assert.ok(melee.melee && melee.hit > staff.hit && melee.block > 0 && staff.block === 0);
+  const rows = upgradePreview(save, 'sword');
+  const targets = rows.find((r) => r.label === 'Enemies hit per swing');
+  assert.deepEqual([targets.now, targets.next, targets.special], [2, 3, true]);
+  assert.deepEqual(rows.find((r) => r.label === 'Damage blocked'), { label: 'Damage blocked', now: '18 %', next: '19 %' });
+  assert.ok(upgradePreview(save, 'hammer').some((r) => r.label === 'Shockwave radius'));
+  assert.equal(rollDrop('boar', { spark: 0, twin: 0 }, {}, () => 0.05).weapon, 'axe');
+  assert.equal(rollDrop('golem', { spark: 0, ember: 0, storm: 0 }, {}, () => 0.05).weapon, 'hammer');
+});
+
+test('chasing: anger builds when out of reach, then the enemy gives up only when you are gone', () => {
+  let rage = 0;
+  for (let i = 0; i < 60; i += 1) rage = nextRage(rage, 0.1, false);
+  assert.equal(rage, 1);
+  assert.ok(Math.abs(chaseSpeed(2, rage) - 2 * (1 + RAGE.max)) < 1e-9);
+  assert.equal(nextRage(1, 0.25, true), 0.5);
+  // Close but out of reach: keeps chasing however long it takes.
+  let t = { timer: 0, giveUp: false };
+  for (let i = 0; i < 100; i += 1) t = giveUpTimer(t.timer, 0.1, { distance: 15, heroInClearing: false });
+  assert.equal(t.giveUp, false);
+  // Far away for three seconds: gives up.
+  t = { timer: 0 };
+  for (let i = 0; i < 29; i += 1) t = giveUpTimer(t.timer, 0.1, { distance: 30, heroInClearing: false });
+  assert.equal(t.giveUp, false);
+  t = giveUpTimer(t.timer, 0.15, { distance: 30, heroInClearing: false });
+  assert.equal(t.giveUp, true);
+  // Back in the safe clearing: two seconds.
+  t = giveUpTimer(1.9, 0.15, { distance: 8, heroInClearing: true });
+  assert.equal(t.giveUp, true);
+  // Coming back resets the timer.
+  assert.equal(giveUpTimer(2.5, 0.1, { distance: 10, heroInClearing: false }).timer, 0);
 });

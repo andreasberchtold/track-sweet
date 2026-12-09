@@ -5,6 +5,9 @@ const NS = 'http://www.w3.org/2000/svg';
 
 const SHAPES = {
   staff: '<path d="M7 25 L19 9" stroke="#8a5a32" stroke-width="2.6" stroke-linecap="round"/><circle cx="21" cy="7" r="4.2" fill="C"/><circle cx="21" cy="7" r="7" fill="C" opacity="0.25"/>',
+  sword: '<path d="M21 4 h4 v4 L13 20 l-2 -2 z" fill="C"/><path d="M8 17 l7 7" stroke="#c9a64a" stroke-width="2.6" stroke-linecap="round"/><path d="M10 22 l-4 4" stroke="#6a4a30" stroke-width="3" stroke-linecap="round"/>',
+  axe: '<path d="M9 27 L22 8" stroke="#8a5a32" stroke-width="2.6" stroke-linecap="round"/><path d="M17 6 q8 -3 11 6 l-8 4 z" fill="C"/>',
+  hammer: '<path d="M10 27 L19 13" stroke="#8a5a32" stroke-width="2.6" stroke-linecap="round"/><rect x="13" y="4" width="14" height="9" rx="1.5" transform="rotate(33 20 8.5)" fill="C"/>',
   hat: '<path d="M4 23 h24 l-3 -3 h-18 z" fill="C"/><path d="M9 20 L16 4 L23 20 z" fill="C"/><path d="M9 20 h14" stroke="#00000033" stroke-width="2"/>',
   robe: '<path d="M11 5 h10 l6 6 -3 3 -2 -2 v14 h-12 v-14 l-2 2 -3 -3 z" fill="C"/><path d="M10 17 h12" stroke="T" stroke-width="2.4"/>',
   boots: '<path d="M8 6 h7 v12 l8 3 v5 h-15 z" fill="C"/><path d="M8 22 h15" stroke="#00000033" stroke-width="2"/>',

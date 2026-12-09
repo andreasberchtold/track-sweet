@@ -67,6 +67,38 @@ export function bossStats(kind, level) {
 
 export const SLAM = { every: 5, warn: 1.3, radius: 3.2 }; // seconds between slams, seconds of warning, metres
 
+// ---- chasing ------------------------------------------------------------------------
+//
+// An enemy that is after you does not give up because it walked too far from
+// home. Instead it gets angrier, and faster, the longer it cannot reach you,
+// and you move slower right after each attack: shooting while running away
+// works for a while, not forever. It gives up only when you are really gone
+// (far away for a few seconds) or back in the safe clearing; it then walks
+// home with the damage it has taken, can be attacked again on the way, and
+// heals only once it is back at its camp.
+
+export const RAGE = { build: 6, max: 1.2, cool: 2 }; // seconds to full anger, extra speed at full anger, cooling per second in reach
+export const ATTACK_SLOW = { factor: 0.6, time: 0.6 }; // hero speed right after attacking, for how long
+export const GIVE_UP = { distance: 24, after: 3, clearing: 2 }; // metres, seconds far away, seconds with the hero in the clearing
+export const HOME_HEAL = 0.1; // share of health per second, only at home and calm
+
+/** Anger after `dt` seconds: grows while the enemy cannot reach the hero, cools when it can. */
+export function nextRage(rage, dt, inReach) {
+  return inReach ? Math.max(0, rage - dt * RAGE.cool) : Math.min(1, rage + dt / RAGE.build);
+}
+
+/** How fast an angry enemy runs. */
+export function chaseSpeed(speed, rage) {
+  return speed * (1 + RAGE.max * rage);
+}
+
+/** Seconds the hero has been out of reach for, and whether the enemy gives up now. */
+export function giveUpTimer(timer, dt, { distance: d, heroInClearing }) {
+  const away = d > GIVE_UP.distance || heroInClearing;
+  const t = away ? timer + dt : 0;
+  return { timer: t, giveUp: away && t >= (heroInClearing ? GIVE_UP.clearing : GIVE_UP.after) };
+}
+
 /** Experience for defeating an enemy; much weaker enemies give little. */
 export function xpReward(kind, enemyLevel, playerLevel, boss = false) {
   const full = kind.xp * enemyLevel * (boss ? 25 : 1);
