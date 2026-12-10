@@ -14,7 +14,7 @@ import { MAX_UPGRADE, WEAPONS, WEAPON_ORDER, describeWeapon, isMelee, upgradeCos
 import { WORLDS, worldInfo } from './worlds/index.js';
 import { lookColour, slotIcon } from './icons.js';
 import { panelHead, tabs } from './ui.js';
-import { appearanceChooser, heroFigure, looksChooser } from './looks.js';
+import { appearanceChooser, heroFigure, keepScroll, looksChooser, splitLooks } from './looks.js';
 
 const NAMES = { ...SLOT_NAMES, staff: 'Weapon' };
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -36,8 +36,8 @@ export function renderHeroSheet(container, ctx) {
   const figure = heroFigure(save, actions.look);
 
   function draw(animate = null) {
-    const scroll = container.querySelector('.ar-panel__body')?.scrollTop ?? 0;
     const sameView = draw.view === `${tab}:${slot}`;
+    const restore = keepScroll(container);
     draw.view = `${tab}:${slot}`;
     const xp = `${Math.floor(save.xp)} / ${xpToNext(save.level)}`;
     mount(
@@ -65,10 +65,10 @@ export function renderHeroSheet(container, ctx) {
           },
           'Hero',
         ),
-        h('div', { class: 'ar-panel__body' }, tab === 'gear' ? gearTab(animate) : tab === 'looks' ? looksTab() : statsTab()),
+        h('div', { class: `ar-panel__body${tab === 'looks' ? ' ar-panel__body--split' : ''}` }, tab === 'gear' ? gearTab(animate) : tab === 'looks' ? looksTab() : statsTab()),
       ),
     );
-    if (sameView) container.querySelector('.ar-panel__body').scrollTop = scroll;
+    if (sameView) restore();
     if (animate) celebrate(animate);
   }
 
@@ -87,9 +87,7 @@ export function renderHeroSheet(container, ctx) {
   // ---- Looks tab ------------------------------------------------------------
 
   function looksTab() {
-    return h(
-      'div',
-      { class: 'ar-looks' },
+    return splitLooks(
       figure.element(),
       h('h3', { class: 'ar-panel__sub' }, 'Your hero'),
       appearanceChooser(save, { setAppearance: actions.setAppearance, redraw: () => draw() }),

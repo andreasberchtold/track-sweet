@@ -150,6 +150,14 @@ def main():
             expect(hero.locator(".ar-preview canvas")).to_be_visible()  # the hero in 3D above the slots
             hero.get_by_role("tab", name="Looks").click()
             expect(hero.locator(".ar-looks__slot")).to_have_count(4)
+            # Only the options scroll: the figure stays in view, and choosing keeps the place.
+            options = hero.locator(".ar-looks__scroll")
+            expect(options.locator(".ar-preview")).to_have_count(0)
+            options.evaluate("(e) => (e.scrollTop = 200)")
+            top = hero.locator(".ar-preview").bounding_box()["y"]
+            hero.get_by_role("button", name="Goatee").click()
+            assert hero.locator(".ar-looks__scroll").evaluate("(e) => e.scrollTop") == 200
+            assert hero.locator(".ar-preview").bounding_box()["y"] == top
             assert hero.bounding_box()["height"] == height, "the Hero screen changed its height"
             hero.get_by_role("tab", name="Stats").click()
             expect(hero.get_by_text("Damage per second")).to_be_visible()
@@ -269,8 +277,12 @@ def main():
             target = go_near(page, "slime", 4)
             wait_until(page, f"{GAME}.enemies.some((e) => e.state === 'chase')", 5000)
             page.evaluate(f"(() => {{ const e = {GAME}.enemies.find((x) => x.id === '{target}'); e.hp = Math.round(e.maxHp / 2); }})()")
-            page.evaluate(f"(() => {{ const me = {GAME}.save.player; const e = {GAME}.enemies.find((x) => x.id === '{target}'); const r = Math.hypot(e.x, e.z); me.x = e.x * (r + 14) / r; me.z = e.z * (r + 14) / r; }})()")
-            wait_until(page, f"{GAME}.enemies.find((x) => x.id === '{target}').rage > 0.4", 15000)
+            # Stay about 12 m ahead of it (out of its reach) until it gets angry.
+            keep_away = f"(() => {{ const me = {GAME}.save.player; const e = {GAME}.enemies.find((x) => x.id === '{target}'); const d = Math.hypot(me.x - e.x, me.z - e.z) || 1; if (d < 11) {{ const r = Math.hypot(e.x, e.z); me.x = e.x * (r + 12) / r; me.z = e.z * (r + 12) / r; }} return e.rage > 0.4; }})()"
+            end = time.time() + 30
+            while not page.evaluate(keep_away):
+                assert time.time() < end, "the enemy never got angry"
+                page.wait_for_timeout(200)
             assert page.evaluate(f"{GAME}.enemies.find((x) => x.id === '{target}').state") == "chase", "gave up while the hero was close"
             put(page, 0, 0)
             wait_until(page, f"{GAME}.enemies.find((x) => x.id === '{target}').state === 'return'", 10000)

@@ -2,7 +2,7 @@
 // cacti and an oasis. Scorpions (fast), mummies (slow and tough) and cobras
 // that spit from a distance; the Sand Pharaoh guards the gate to the peaks.
 
-import { THREE, edgeRing, ground, instanced, mat, mesh, glow, particles, patch, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid } from './common.js';
+import { THREE, edgeRing, ground, instanced, mat, mesh, glow, particles, patch, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid, textured } from './common.js';
 
 export const look = { stone: '#c9a87a', flame: '#ffcf6a' };
 
@@ -66,7 +66,7 @@ export function build(scene, layout) {
       if (r < SAFE_RADIUS - 1.5) tmp.copy((Math.floor(x / 2) + Math.floor(z / 2)) % 2 ? tile : tileDark);
       return tmp;
     },
-    { hills: 0.9 },
+    { hills: 0.9, detail: 'sand' },
   );
 
   // Sandstone mesas, a dry canyon with a rope bridge, and the oasis at its end.
@@ -74,7 +74,7 @@ export function build(scene, layout) {
   if (layout.landmark) temple(scene, layout.landmark);
   const oasis = layout.lakeCentre;
   const avoid = decorAvoid(layout);
-  const stone = mat('#cfae7c', { roughness: 0.95 });
+  const stone = textured('#cfae7c', 'stone');
 
   // Columns, some broken short.
   const columns = scatter(rng, 45, { obstacles, avoid, size: [0.8, 1.2], radius: 0.5, spacing: 2 });

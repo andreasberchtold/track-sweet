@@ -50,9 +50,10 @@ import { ARENA_RADIUS } from './layout.js';
 import { createBossFight } from './bossfight.js';
 import { MAP_CELLS, createMap, explore, readExplored, writeExplored } from './minimap.js';
 import { bossArena, merchantStall, portalGate } from './worlds/common.js';
+import { resetMoving, tick as tickTextures } from './worlds/textures.js';
 import { hero } from './herofigure.js';
 import { DEFAULT_APPEARANCE } from './appearance.js';
-import { appearanceChooser, heroFigure } from './looks.js';
+import { appearanceChooser, heroFigure, keepScroll, splitLooks } from './looks.js';
 import { DEFAULT_LOOK, bolt, campTimer, chestModel, enemyShot, healthBar, levelLabel, lightning, lootDrop, slashArc, splashRing } from './models.js';
 import { createInput } from './input.js';
 import { setSound, sfx } from './sfx.js';
@@ -356,6 +357,7 @@ export function mount({ root, store, leave }) {
   function unloadWorld() {
     fight?.dispose();
     fight = null;
+    resetMoving();
     bossBar.hidden = true;
     for (const list of [bolts, shots, effects, loot]) {
       for (const x of list) dispose(x.mesh ?? x.group);
@@ -505,6 +507,7 @@ export function mount({ root, store, leave }) {
     updateBolts(dt);
     updateShots(dt);
     fight.update(dt);
+    tickTextures(dt);
     if (!fight.active && boss.hp > 0 && !bossBar.hidden) bossBar.hidden = true;
     updateLoot(dt);
 
@@ -1152,19 +1155,18 @@ export function mount({ root, store, leave }) {
     const figure = heroFigure(save, () => currentLook());
     panelCleanup = () => figure.dispose();
     const draw = () => {
-      const body = overlay.querySelector('.ar-panel__body');
-      const scroll = body?.scrollTop ?? 0;
+      const restore = keepScroll(overlay);
       mountNodes(
         overlay,
         h(
           'div',
           { class: 'ar-panel ar-panel--wide ar-creator', role: 'dialog', 'aria-label': 'Your hero' },
           panelHead({ title: 'Your hero', meta: 'Choose how your hero looks. You can change it any time under Hero → Looks.', onClose: closePanel }),
-          h('div', { class: 'ar-panel__body' }, figure.element(), appearanceChooser(save, { setAppearance, redraw: draw })),
+          h('div', { class: 'ar-panel__body ar-panel__body--split' }, splitLooks(figure.element(), appearanceChooser(save, { setAppearance, redraw: draw }))),
           h('button', { class: 'ar-btn ar-btn--primary', type: 'button', onclick: closePanel }, 'Start the adventure'),
         ),
       );
-      if (body) overlay.querySelector('.ar-panel__body').scrollTop = scroll;
+      restore();
     };
     draw();
     persist();
@@ -1710,7 +1712,7 @@ function dispose(object) {
     if (m.isMesh || m.isLine || m.isSprite || m.isPoints) {
       m.geometry?.dispose();
       for (const x of Array.isArray(m.material) ? m.material : [m.material]) {
-        x?.map?.dispose();
+        for (const key of ['map', 'bumpMap', 'emissiveMap']) x?.[key]?.dispose();
         x?.dispose();
       }
     }

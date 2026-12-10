@@ -3,7 +3,7 @@
 // Skeletons, bog lurkers (heavy) and ghosts that throw cold fire; the Bog
 // Lich guards the gate to the volcano.
 
-import { THREE, edgeRing, glow, ground, instanced, mat, mesh, particles, patch, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid } from './common.js';
+import { THREE, edgeRing, glow, ground, instanced, mat, mesh, particles, patch, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid, textured } from './common.js';
 
 export const look = { stone: '#5f6a66', flame: '#7dffb0', liquid: 'rgba(70, 120, 95, 0.85)' };
 
@@ -66,7 +66,7 @@ export function build(scene, layout) {
       if (r < SAFE_RADIUS - 1.5) tmp.copy(plank).lerp(mud, (Math.floor(x * 1.2) % 2) * 0.25);
       return tmp;
     },
-    { hills: 1.2 },
+    { hills: 1.2, detail: 'mud' },
   );
 
   const { obstacles } = buildTerrain(scene, layout, { cliff: '#4b4a44', cap: '#34482d', shape: 'rock', river: { colour: '#3f7a5c', shore: '#1d2219', rough: 0.25 }, bridge: '#4a3a2c' }, rng);
@@ -75,7 +75,7 @@ export function build(scene, layout) {
   // Dead trees: a crooked trunk and two bare branches.
   const trees = scatter(rng, 85, { obstacles, avoid, size: [0.9, 1.6], radius: 0.35 });
   const all = [...trees, ...edgeRing(rng, 80, 1.5, 6, [1.2, 2])];
-  const bark = mat('#4a4038');
+  const bark = textured('#4a4038', 'bark', [1, 2]);
   instanced(scene, new THREE.CylinderGeometry(0.12, 0.3, 3, 5).translate(0, 1.5, 0), bark, all, (t) => ({ rot: [(t.tilt - 0.5) * 0.25, t.turn, (t.shade - 0.5) * 0.25] }));
   instanced(scene, new THREE.CylinderGeometry(0.04, 0.09, 1.4, 4).translate(0, 0.7, 0), bark, all.flatMap((t) => [{ ...t, b: 1 }, { ...t, b: -1 }]), (t) => ({ y: (1.8 + t.b * 0.3) * t.size, rot: [0, t.turn, t.b * 0.9] }));
   // Glowing mushrooms in clusters.

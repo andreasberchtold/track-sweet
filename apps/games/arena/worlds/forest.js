@@ -3,7 +3,7 @@
 // middle, boars further out, golems at the edge; Thornback, a giant boar,
 // guards the gate to the desert.
 
-import { THREE, edgeRing, ground, instanced, mat, mesh, patch, pines, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid, glow } from './common.js';
+import { THREE, edgeRing, ground, instanced, mat, mesh, patch, pines, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid, glow, textured, particles, sway } from './common.js';
 
 export const look = { stone: '#8d8a96', flame: '#ffb347', particles: null };
 
@@ -48,7 +48,7 @@ export function build(scene, layout) {
     tmp.lerp(dusk, smooth(30, 36, r) * 0.7);
     if (r < SAFE_RADIUS) tmp.lerp(dirt, Math.min(1, (SAFE_RADIUS - r) / 3));
     return tmp;
-  });
+  }, { detail: 'grass' });
 
   const { obstacles } = buildTerrain(scene, layout, { cliff: '#8a8794', cap: '#5f8f3f', shape: 'rock', river: { colour: '#4a9ac4', shore: '#7a6a48' }, bridge: '#7a5233' }, rng);
   if (layout.landmark) elderOak(scene, layout.landmark);
@@ -57,12 +57,25 @@ export function build(scene, layout) {
   const rocks = scatter(rng, 55, { obstacles, avoid, size: [0.6, 1.5], radius: 0.85 });
   const border = edgeRing(rng, 110);
   pines(scene, [...trees, ...border]);
-  instanced(scene, new THREE.DodecahedronGeometry(1, 0), mat('#8d8a96', { roughness: 0.9 }), rocks, (r) => ({
+  instanced(scene, new THREE.DodecahedronGeometry(1, 0), textured('#8d8a96', 'stone'), rocks, (r) => ({
     y: r.size * 0.35,
     scale: [r.size, r.size * 0.7, r.size * (0.8 + r.tilt * 0.4)],
     rot: [r.tilt, r.turn, r.shade],
   }), { receive: true });
-  return { sun, obstacles };
+  // Grass tufts and flowers that sway in the wind, and pollen in the air.
+  const tufts = scatter(rng, 1800, { obstacles, avoid, minR: SAFE_RADIUS + 0.5, size: [0.7, 1.3], radius: 0.15, spacing: 0.25, solid: false });
+  const blades = tufts.flatMap((t) => [0, 1, 2, 3].map((k) => ({ ...t, k })));
+  const grassShades = ['#5e9a3a', '#6fae45', '#4d8432'].map((c) => new THREE.Color(c));
+  instanced(scene, new THREE.ConeGeometry(0.045, 0.5, 3).translate(0, 0.25, 0), sway(mat('#ffffff'), 0.35), blades, (b) => {
+    const a = b.turn + b.k * 1.6;
+    return { x: b.x + Math.cos(a) * 0.09, z: b.z + Math.sin(a) * 0.09, scale: [b.size, b.size * (0.7 + b.k * 0.15), b.size], rot: [Math.cos(a) * 0.35, a, Math.sin(a) * 0.35], colour: grassShades[b.k % 3] };
+  }, { shadow: false });
+  const blooms = scatter(rng, 380, { obstacles, avoid, minR: SAFE_RADIUS + 0.5, size: [0.8, 1.2], radius: 0.12, spacing: 0.4, solid: false });
+  const petals = ['#ffffff', '#ffd25a', '#ff8ab0', '#b38bff', '#7fc7ff'].map((c) => new THREE.Color(c));
+  instanced(scene, new THREE.CylinderGeometry(0.012, 0.012, 0.32, 3).translate(0, 0.16, 0), sway(mat('#4d8432'), 0.3), blooms, (f) => ({ scale: [f.size, f.size, f.size] }), { shadow: false });
+  instanced(scene, new THREE.IcosahedronGeometry(0.06, 0).translate(0, 0.33, 0), sway(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.6 }), 0.3), blooms, (f) => ({ scale: [f.size, f.size * 0.6, f.size], colour: petals[Math.floor(f.shade * petals.length)] }), { shadow: false });
+  const pollen = particles(scene, { count: 120, colour: '#fff6c8', size: 0.1, fall: 0.12, drift: 0.7, opacity: 0.85, height: 5 });
+  return { sun, obstacles, update: (dt, hero) => pollen.update(dt, hero.x, hero.z) };
 }
 
 /** The landmark: an ancient oak, far bigger than anything else in the forest. */

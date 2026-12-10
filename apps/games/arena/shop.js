@@ -7,7 +7,7 @@ import { RARITIES, SLOT_NAMES, STATS, compareItem, price, shopStock, item as get
 import { WORLDS, unlockedWorlds } from './worlds/index.js';
 import { lookColour, slotIcon } from './icons.js';
 import { WEAPONS } from './weapons.js';
-import { appearanceChooser, heroFigure, looksChooser } from './looks.js';
+import { appearanceChooser, heroFigure, keepScroll, looksChooser, splitLooks } from './looks.js';
 import { panelHead, tabs } from './ui.js';
 
 /** ctx: { save, actions: { close, buy(id, price) -> bool, buyWeapon(id, price) -> bool, setLook(slot, id|null|'none'), equip(slot, id), look() -> current look } } */
@@ -16,7 +16,11 @@ export function renderShop(container, ctx) {
   let tab = 'buy';
   let message = null;
 
+  let shownTab = null;
   function draw() {
+    const restore = keepScroll(container);
+    const sameTab = shownTab === tab;
+    shownTab = tab;
     mount(
       container,
       h(
@@ -42,9 +46,10 @@ export function renderShop(container, ctx) {
           },
           'Merchant',
         ),
-        h('div', { class: 'ar-panel__body' }, message && h('p', { class: 'ar-message', role: 'status' }, message), tab === 'buy' ? buyList() : looks()),
+        h('div', { class: `ar-panel__body${tab === 'looks' ? ' ar-panel__body--split' : ''}` }, message && h('p', { class: 'ar-message', role: 'status' }, message), tab === 'buy' ? buyList() : looks()),
       ),
     );
+    if (sameTab) restore();
     container.querySelector('.ar-close').focus({ preventScroll: true });
   }
 
@@ -154,9 +159,7 @@ export function renderShop(container, ctx) {
 
   const figure = heroFigure(save, actions.look);
   function looks() {
-    return h(
-      'div',
-      { class: 'ar-looks' },
+    return splitLooks(
       figure.element(),
       h('h3', { class: 'ar-panel__sub' }, 'Your hero'),
       appearanceChooser(save, { setAppearance: actions.setAppearance, redraw: draw }),

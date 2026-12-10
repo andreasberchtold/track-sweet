@@ -417,7 +417,10 @@ such a file, for example to test a later world. Saves are checked on
 loading (`save.js`), so older saves (versions 1 and 2, before worlds, gear,
 chests and New Game+) and hand-edited files load safely.
 
-How it is built: plain shapes in code, no model or sound files. Rules
+How it is built: plain shapes in code, no model, image or sound files. The
+textures (grass, sand, snow, mud, ash, rock, bark, leaves, water, lava) are
+drawn in code too (`worlds/textures.js`); water and lava drift, and grass,
+flowers and trees sway in the wind. Rules
 without 3D (all tested in Node): `logic.js` (levels, enemies, camps,
 targets), `stats.js` (the hero's numbers from level, gear and staff),
 `weapons.js`, `gear.js` (the item catalog, drops, prices, New Game+

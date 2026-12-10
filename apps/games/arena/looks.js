@@ -127,3 +127,24 @@ export function appearanceChooser(save, { setAppearance, redraw }) {
     ),
   );
 }
+
+/**
+ * The Looks layout: the 3D figure stays in view at the top, only the options
+ * below it scroll. Goes straight into a screen's .ar-panel__body (which gets
+ * the class ar-panel__body--split).
+ */
+export function splitLooks(figureElement, ...options) {
+  return h('div', { class: 'ar-looks ar-looks--split' }, figureElement, h('div', { class: 'ar-looks__scroll' }, h('div', { class: 'ar-looks' }, options)));
+}
+
+/** Keeps the scroll positions of a screen's scrolling parts across a redraw: call before, then call what it returns after. */
+export function keepScroll(container) {
+  const read = () => [...container.querySelectorAll('.ar-panel__body, .ar-looks__scroll')].map((e) => [e.className, e.scrollTop]);
+  const before = read();
+  return () => {
+    for (const [cls, top] of before) {
+      const e = [...container.querySelectorAll('.ar-panel__body, .ar-looks__scroll')].find((x) => x.className === cls);
+      if (e) e.scrollTop = top;
+    }
+  };
+}

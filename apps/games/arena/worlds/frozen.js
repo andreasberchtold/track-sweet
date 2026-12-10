@@ -2,7 +2,7 @@
 // and ice cliffs around the edge, with snow falling. Ice wolves (fast), yetis
 // (heavy) and frost wisps that shoot ice; the Frost Titan guards the gate.
 
-import { THREE, edgeRing, glow, ground, instanced, mat, mesh, particles, patch, pines, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid } from './common.js';
+import { THREE, edgeRing, glow, ground, instanced, mat, mesh, particles, patch, pines, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid, textured } from './common.js';
 
 export const look = { stone: '#9fb3c8', flame: '#8fdcff' };
 
@@ -65,7 +65,7 @@ export function build(scene, layout) {
       if (r < SAFE_RADIUS - 1) tmp.lerp(packed, 0.75);
       return tmp;
     },
-    { hills: 2.2 },
+    { hills: 2.2, detail: 'snow' },
   );
 
   const { obstacles } = buildTerrain(scene, layout, { cliff: '#93a7bd', cap: '#f4f8fc', shape: 'rock', river: { colour: '#2f6f99', shore: '#cfe3f0' }, lake: { colour: '#b9dff2', shore: '#e8f2fa', rough: 0.05 }, bridge: '#6d5a4a' }, rng);
@@ -74,7 +74,7 @@ export function build(scene, layout) {
   const trees = scatter(rng, 80, { obstacles, avoid, size: [0.9, 1.6], radius: 0.4 });
   pines(scene, [...trees, ...edgeRing(rng, 70, 1.5, 4)], ['#2f5a4a', '#3a6656', '#284c40'], '#f4f8fc');
   const boulders = scatter(rng, 40, { obstacles, avoid, size: [0.7, 1.4], radius: 0.85 });
-  instanced(scene, new THREE.DodecahedronGeometry(1, 0), mat('#9aa6b4', { roughness: 0.9 }), boulders, (b) => ({ y: b.size * 0.3, scale: [b.size, b.size * 0.65, b.size], rot: [b.tilt, b.turn, 0] }), { receive: true });
+  instanced(scene, new THREE.DodecahedronGeometry(1, 0), textured('#9aa6b4', 'stone'), boulders, (b) => ({ y: b.size * 0.3, scale: [b.size, b.size * 0.65, b.size], rot: [b.tilt, b.turn, 0] }), { receive: true });
   instanced(scene, new THREE.DodecahedronGeometry(1, 0), mat('#f4f8fc'), boulders, (b) => ({ y: b.size * 0.62, scale: [b.size * 0.8, b.size * 0.25, b.size * 0.8], rot: [0, b.turn, 0] }), { shadow: false });
   // Ice crystals: clusters of glowing spikes.
   const crystals = scatter(rng, 45, { obstacles, avoid, size: [0.7, 1.4], radius: 0.6 });

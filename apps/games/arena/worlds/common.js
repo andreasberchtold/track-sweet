@@ -4,10 +4,41 @@
 
 import * as THREE from '../../lib/three/three.module.min.js';
 import { SAFE_RADIUS, WORLD_RADIUS, seeded } from '../logic.js';
+import { texture, wind } from './textures.js';
 
-export { THREE, seeded, SAFE_RADIUS, WORLD_RADIUS };
+export { THREE, seeded, SAFE_RADIUS, WORLD_RADIUS, texture };
 
 export const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, flatShading: true, ...extra });
+
+/**
+ * Makes plants sway in the wind: the higher a vertex, the further it moves,
+ * each plant a little out of step with its neighbours.
+ */
+export function sway(material, strength = 0.12) {
+  material.customProgramCacheKey = () => `sway${strength}`;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uWind = wind;
+    shader.vertexShader = `uniform float uWind;\n${shader.vertexShader}`.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+      #ifdef USE_INSTANCING
+        vec2 plantAt = vec2(instanceMatrix[3][0], instanceMatrix[3][2]);
+      #else
+        vec2 plantAt = vec2(0.0);
+      #endif
+      float bend = max(0.0, position.y) * ${strength.toFixed(3)};
+      transformed.x += sin(uWind * 1.7 + plantAt.x * 0.35 + plantAt.y * 0.2) * bend;
+      transformed.z += cos(uWind * 1.3 + plantAt.y * 0.3) * bend * 0.6;`,
+    );
+  };
+  return material;
+}
+
+/** A material with a drawn texture (textures.js) for detail and a little relief. */
+export function textured(color, kind, repeat = 1, extra = {}) {
+  const map = texture(kind, repeat);
+  return new THREE.MeshStandardMaterial({ color, roughness: 0.9, flatShading: true, map, ...extra });
+}
 export const glow = (color, extra = {}) => new THREE.MeshBasicMaterial({ color, ...extra });
 
 export function mesh(geometry, material, x = 0, y = 0, z = 0) {
@@ -43,7 +74,7 @@ export function setupScene(scene, o) {
  * The ground: flat where you can walk, rising into hills beyond the edge of
  * the world. colourAt(x, z, r, rng) returns a THREE.Color for each point.
  */
-export function ground(scene, rng, colourAt, { hills = 1, roughness = 1 } = {}) {
+export function ground(scene, rng, colourAt, { hills = 1, roughness = 1, detail = null } = {}) {
   const size = 190;
   const geo = new THREE.PlaneGeometry(size, size, 110, 110);
   geo.rotateX(-Math.PI / 2);
@@ -58,11 +89,14 @@ export function ground(scene, rng, colourAt, { hills = 1, roughness = 1 } = {}) 
       pos.setY(i, rise * (0.7 + 0.3 * Math.sin(x * 0.3) * Math.cos(z * 0.27)));
     }
     const c = colourAt(x, z, r, rng);
-    colours.push(c.r, c.g, c.b);
+    const lift = detail ? 1.12 : 1; // the detail texture darkens a little
+    colours.push(c.r * lift, c.g * lift, c.b * lift);
   }
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
   geo.computeVertexNormals();
-  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness, flatShading: true }));
+  // The detail texture repeats about every 5 m.
+  const map = detail ? texture(detail, size / 5) : null;
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness, flatShading: true, map }));
   m.receiveShadow = true;
   scene.add(m);
   return m;
@@ -138,10 +172,10 @@ export function instanced(scene, geometry, material, items, place, { shadow = tr
 
 /** Pine trees: one instanced mesh for the trunks, one for the two layers of needles. */
 export function pines(scene, trees, shades = ['#3f7d3a', '#4f8f3e', '#356c35'], snow = null) {
-  instanced(scene, new THREE.CylinderGeometry(0.18, 0.26, 1.2, 6).translate(0, 0.6, 0), mat('#6b4a2f'), trees, () => ({}));
+  instanced(scene, new THREE.CylinderGeometry(0.18, 0.26, 1.2, 6).translate(0, 0.6, 0), textured('#6b4a2f', 'bark', [2, 1]), trees, () => ({}));
   const colours = shades.map((c) => new THREE.Color(c));
   const layers = trees.flatMap((t) => [0, 1].map((k) => ({ ...t, k })));
-  instanced(scene, new THREE.ConeGeometry(1, 1.8, 7), mat('#ffffff'), layers, (l) => {
+  instanced(scene, new THREE.ConeGeometry(1, 1.8, 7), sway(textured('#ffffff', 'leaves', [3, 2]), 0.05), layers, (l) => {
     const s = l.size * (1 - l.k * 0.3);
     return { y: (1.5 + l.k * 0.85) * l.size, scale: [s, s, s], colour: colours[Math.floor(l.shade * colours.length)] };
   });
@@ -392,7 +426,7 @@ export function buildTerrain(scene, layout, theme, rng) {
     shade: rng(),
     tilt: rng(),
   }));
-  const stone = mat(theme.cliff, { roughness: 0.95 });
+  const stone = textured(theme.cliff, 'stone', [2, 2], theme.shape === 'spire' ? { roughness: 0.45, metalness: 0.15 } : {});
   if (theme.shape === 'spire') {
     // Jagged black rock: a big cone and a smaller one leaning beside it.
     instanced(scene, new THREE.ConeGeometry(1, 1, 5).translate(0, 0.5, 0), stone, cliffs, (c) => ({
@@ -445,13 +479,41 @@ export function buildTerrain(scene, layout, theme, rng) {
   const liquids = [];
   const pond = (pieces, look) => {
     if (!pieces.length) return;
+    // Flowing: the pattern drifts (lava slowly, water faster); a canyon stays still.
+    const still = (look.rough ?? 0) >= 1;
+    const tex = texture(look.glow ? 'lava' : 'water', 1, still ? null : look.glow ? [0.01, 0.015] : [0.03, 0.05]);
     const liquid = look.glow
-      ? new THREE.MeshStandardMaterial({ color: look.colour, emissive: look.colour, emissiveIntensity: 1.1, roughness: 0.6 })
-      : new THREE.MeshStandardMaterial({ color: look.colour, roughness: look.rough ?? 0.15, metalness: 0.1 });
+      ? new THREE.MeshStandardMaterial({ color: '#ffffff', map: tex, emissive: look.colour, emissiveMap: tex, emissiveIntensity: 1.1, roughness: 0.6 })
+      : new THREE.MeshStandardMaterial({ color: look.colour, map: still ? texture('stone', 1) : tex, roughness: look.rough ?? 0.15, metalness: 0.1 });
     liquids.push(liquid);
+    // One mesh of overlapping discs, its pattern laid out in world space (every
+    // 6 m), so it runs on seamlessly from disc to disc.
+    const discs = pieces.map((p) => new THREE.CircleGeometry(p.r * 1.3, 24).rotateX(-Math.PI / 2).translate(p.x, 0.05, p.z).toNonIndexed());
+    const count = discs.reduce((n, g) => n + g.attributes.position.count, 0);
+    const position = new Float32Array(count * 3);
+    const normal = new Float32Array(count * 3);
+    const uv = new Float32Array(count * 2);
+    let at = 0;
+    for (const g of discs) {
+      const pa = g.attributes.position.array;
+      position.set(pa, at * 3);
+      normal.set(g.attributes.normal.array, at * 3);
+      for (let i = 0; i < g.attributes.position.count; i += 1) {
+        uv[(at + i) * 2] = pa[i * 3] / 7;
+        uv[(at + i) * 2 + 1] = pa[i * 3 + 2] / 7;
+      }
+      at += g.attributes.position.count;
+      g.dispose();
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(position, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    const water = new THREE.Mesh(geo, liquid);
+    water.receiveShadow = !look.glow;
+    scene.add(water);
     const disc = new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2);
     instanced(scene, disc, mat(look.shore), pieces, (p) => ({ y: 0.025, scale: [p.r * 1.3 + 0.9, 1, p.r * 1.3 + 0.9], rot: [0, 0, 0] }), { shadow: false, receive: true });
-    instanced(scene, disc, liquid, pieces, (p) => ({ y: 0.05, scale: [p.r * 1.3, 1, p.r * 1.3], rot: [0, 0, 0] }), { shadow: false });
   };
   pond(layout.river.pieces, theme.river);
   pond(layout.lake, theme.lake ?? theme.river);

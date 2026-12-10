@@ -2157,3 +2157,37 @@ body.gm-fullscreen .pa-toasts {
   outline: 2px solid #b3a4ff;
   outline-offset: 2px;
 }
+
+/* Looks: the 3D figure stays in view, only the options below it scroll. */
+.ar-panel__body.ar-panel__body--split {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+}
+
+.ar-looks--split {
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 10px;
+}
+
+.ar-looks__scroll {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding-bottom: 8px;
+}
+
+@media (max-height: 760px) {
+  .ar-looks--split .ar-preview {
+    height: 170px;
+  }
+}
+
+.ar-looks__scroll {
+  /* Options slide softly under the edge of the figure's box. */
+  mask-image: linear-gradient(to bottom, transparent 0, #000 10px);
+}

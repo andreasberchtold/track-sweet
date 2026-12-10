@@ -2,7 +2,7 @@
 // spires and smoking vents, with embers rising. Ash hounds (fast), lava golems
 // (heavy) and fire imps that throw fire; the Magma Lord is the last boss.
 
-import { THREE, edgeRing, glow, ground, instanced, mat, mesh, particles, patch, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid } from './common.js';
+import { THREE, edgeRing, glow, ground, instanced, mat, mesh, particles, patch, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid, textured } from './common.js';
 
 export const look = { stone: '#4a4040', flame: '#ff7a2a', liquid: 'rgba(255, 106, 42, 0.85)' };
 
@@ -66,7 +66,7 @@ export function build(scene, layout) {
       if (r < SAFE_RADIUS - 1.5) tmp.copy(slab).lerp(ash, ((Math.floor(x / 1.5) + Math.floor(z / 1.5)) % 2) * 0.3);
       return tmp;
     },
-    { hills: 3 },
+    { hills: 3, detail: 'ash' },
   );
 
   const { obstacles, liquids } = buildTerrain(scene, layout, { cliff: '#221d22', shape: 'spire', river: { colour: '#ff5a1a', shore: '#151212', glow: true }, bridge: '#3a3434' }, rng);
@@ -79,7 +79,7 @@ export function build(scene, layout) {
   instanced(scene, new THREE.TorusGeometry(1, 0.12, 4, 20).rotateX(Math.PI / 2), mat('#1a1616'), pools, (p) => ({ y: 0.06, scale: [p.size, 1, p.size * (0.8 + p.tilt * 0.4)] }), { shadow: false });
   // Obsidian spires.
   const spires = scatter(rng, 70, { obstacles, avoid, size: [0.7, 1.6], radius: 0.55 });
-  instanced(scene, new THREE.ConeGeometry(0.6, 2.6, 5).translate(0, 1.3, 0), mat('#1e1a22', { roughness: 0.3, metalness: 0.2 }), spires, (s) => ({ scale: [s.size, s.size * (0.8 + s.tilt), s.size], rot: [(s.shade - 0.5) * 0.3, s.turn, (s.tilt - 0.5) * 0.3] }));
+  instanced(scene, new THREE.ConeGeometry(0.6, 2.6, 5).translate(0, 1.3, 0), textured('#1e1a22', 'stone', 1, { roughness: 0.35, metalness: 0.2 }), spires, (s) => ({ scale: [s.size, s.size * (0.8 + s.tilt), s.size], rot: [(s.shade - 0.5) * 0.3, s.turn, (s.tilt - 0.5) * 0.3] }));
   // Vents: a black cone with a glowing mouth.
   const vents = scatter(rng, 20, { obstacles, avoid, size: [0.9, 1.3], radius: 0.8 });
   instanced(scene, new THREE.CylinderGeometry(0.35, 0.9, 0.8, 7).translate(0, 0.4, 0), mat('#241f1f'), vents, () => ({}));
