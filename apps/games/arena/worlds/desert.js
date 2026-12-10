@@ -1,6 +1,7 @@
 // Desert Ruins: hot pale sky, sand dunes, broken sandstone columns and walls,
-// cacti and an oasis. Scorpions (fast), mummies (slow and tough) and cobras
-// that spit from a distance; the Sand Pharaoh guards the gate to the peaks.
+// cacti, and a shallow stream that runs into an oasis ringed by palms.
+// Scorpions (fast), mummies (slow and tough) and cobras that spit from a
+// distance; the Sand Pharaoh guards the gate to the peaks.
 
 import { THREE, edgeRing, ground, instanced, mat, mesh, glow, particles, patch, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid, textured, useLayout } from './common.js';
 
@@ -57,6 +58,8 @@ export function build(scene, layout) {
   const tile = new THREE.Color('#cbb48a');
   const tileDark = new THREE.Color('#b59d74');
   const tmp = new THREE.Color();
+  const lush = new THREE.Color('#9aa45a'); // dry grass round the oasis
+  const oasis = layout.lakeCentre;
   ground(
     scene,
     rng,
@@ -64,16 +67,16 @@ export function build(scene, layout) {
       const ripple = Math.sin(x * 0.9 + Math.sin(z * 0.3) * 2) * 0.5 + 0.5;
       tmp.copy(sand).lerp(pale, ripple * 0.35 + Math.max(0, patch(x, z, 0.7)) * 0.3);
       tmp.lerp(red, smooth(26, 40, r) * 0.55);
+      if (oasis) tmp.lerp(lush, (1 - smooth(8, 14, Math.hypot(x - oasis.x, z - oasis.z))) * 0.55);
       if (r < SAFE_RADIUS - 1.5) tmp.copy((Math.floor(x / 2) + Math.floor(z / 2)) % 2 ? tile : tileDark);
       return tmp;
     },
     { hills: 0.9, detail: 'sand' },
   );
 
-  // Sandstone mesas, a dry canyon with a rope bridge, and the oasis at its end.
-  const { obstacles } = buildTerrain(scene, layout, { cliff: '#c9a274', cap: '#e2c48e', band: '#b08758', shape: 'mesa', river: { colour: '#3a2818', shore: '#a37b4c', rough: 1 }, lake: { colour: '#3fa7b8', shore: '#d9c38c' }, bridge: '#8a6a44' }, rng);
+  // Sandstone mesas, a shallow stream with a wooden bridge, and the oasis it feeds.
+  const { obstacles } = buildTerrain(scene, layout, { cliff: '#c9a274', cap: '#e2c48e', band: '#b08758', shape: 'mesa', river: { colour: '#4f9c90', shore: '#b99461' }, lake: { colour: '#3d8f86', shore: '#8f9a52' }, bridge: '#8a6a44' }, rng);
   if (layout.landmark) temple(scene, layout.landmark);
-  const oasis = layout.lakeCentre;
   const avoid = decorAvoid(layout);
   const stone = textured('#cfae7c', 'stone');
 
@@ -94,21 +97,9 @@ export function build(scene, layout) {
     const off = 0.38 * c.size * c.side;
     return { x: c.x + off * cos, z: c.z - off * sin, y: (c.side > 0 ? 0.9 : 1.3) * c.size, scale: [c.size, c.size, c.size] };
   });
-  // Palms round the oasis (the water itself is part of the terrain).
-  const palms = [0, 1, 2, 3, 4, 5]
-    .map((i) => ({ x: oasis.x + Math.cos(i * 1.1 + 0.4) * 6.8, z: oasis.z + Math.sin(i * 1.1 + 0.4) * 6.8, size: 1 + (i % 2) * 0.25, turn: i, shade: 0, tilt: 0 }))
-    .filter((p) => obstacles.every((o) => Math.hypot(o.x - p.x, o.z - p.z) > o.r + 0.6));
-  palms.forEach((p) => obstacles.push({ x: p.x, z: p.z, r: 0.3 }));
-  instanced(scene, new THREE.CylinderGeometry(0.13, 0.2, 3.6, 6).translate(0, 1.8, 0), mat('#8a6a44'), palms, (p) => ({ rot: [0.12, p.turn, 0.08] }));
-  const leaves = palms.flatMap((p) => [0, 1, 2, 3, 4, 5].map((k) => ({ ...p, k })));
-  instanced(scene, new THREE.BoxGeometry(0.35, 0.05, 1.8).translate(0, 0, 0.9), mat('#4f8a3a'), leaves, (l) => ({
-    y: 3.6 * l.size,
-    x: l.x + 0.4,
-    rot: [0.45, l.k * (Math.PI / 3), 0],
-    scale: [l.size, l.size, l.size],
-  }));
-  // Dunes beyond the edge.
-  instanced(scene, new THREE.SphereGeometry(1, 12, 8), mat('#dcb57c', { flatShading: false }), edgeRing(rng, 46, 2, 8, [4, 8]), (d) => ({ y: -d.size * 0.55, scale: [d.size * 1.6, d.size, d.size] }), { shadow: false });
+  if (oasis) oasisPlants(scene, layout, obstacles, rng);
+  // Dunes beyond the edge, far enough out that none reaches into the world.
+  instanced(scene, new THREE.SphereGeometry(1, 12, 8), mat('#dcb57c', { flatShading: false }), edgeRing(rng, 46, 9, 8, [3, 6]), (d) => ({ y: -d.size * 0.55, scale: [d.size * 1.6, d.size, d.size] }), { shadow: false });
   // Torches in the clearing.
   for (let i = 0; i < 4; i += 1) {
     const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
@@ -120,6 +111,83 @@ export function build(scene, layout) {
 
   const dust = particles(scene, { count: 160, colour: '#f6e2b8', size: 0.16, fall: -0.15, drift: 1.4, opacity: 0.55 });
   return { sun, obstacles, update: (dt, hero) => dust.update(dt, hero.x, hero.z) };
+}
+
+/**
+ * Palms round the oasis, each leaning a little away from the water, with a
+ * crown of arching fronds and coconuts right at the top of its trunk; reeds
+ * along the water's edge.
+ */
+function oasisPlants(scene, layout, obstacles, rng) {
+  const oasis = layout.lakeCentre;
+  const wet = [...layout.lake, ...layout.river.pieces].map((p) => ({ x: p.x, z: p.z, r: p.r * 1.3 + 0.9 })); // water and its bank
+  const inWater = (x, z, gap = 0) => wet.some((w) => Math.hypot(w.x - x, w.z - z) < w.r + gap);
+  const palms = [];
+  for (let i = 0; i < 9; i += 1) {
+    const a = (i / 9) * Math.PI * 2 + rng() * 0.4;
+    // From the middle of the water outwards to dry ground, then a step further.
+    let d = 2;
+    while (d < 16 && inWater(oasis.x + Math.cos(a) * d, oasis.z + Math.sin(a) * d)) d += 0.5;
+    d += 0.6 + rng() * 1.6;
+    const x = oasis.x + Math.cos(a) * d;
+    const z = oasis.z + Math.sin(a) * d;
+    if (d >= 17 || inWater(x, z, 0.3)) continue; // next to the stream
+    if (obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 0.7)) continue;
+    if (palms.some((p) => Math.hypot(p.x - x, p.z - z) < 2.2)) continue;
+    const size = 0.9 + rng() * 0.35;
+    const height = 3.9 * size;
+    const lean = 0.12 + rng() * 0.18;
+    const dir = -a; // see the trunk's rotation below: leans away from the water
+    palms.push({ x, z, size, height, lean, dir, turn: rng() * Math.PI, top: { x: x + height * Math.sin(lean) * Math.cos(a), y: height * Math.cos(lean), z: z + height * Math.sin(lean) * Math.sin(a) } });
+  }
+  palms.forEach((p) => obstacles.push({ x: p.x, z: p.z, r: 0.35 }));
+  // Trunk: tilted first (about z), then turned (about y), so its top is at p.top.
+  instanced(scene, new THREE.CylinderGeometry(0.13, 0.22, 1, 7).translate(0, 0.5, 0), textured('#8d6b45', 'bark', [1, 3]), palms, (p) => ({ scale: [p.size, p.height, p.size], rot: [0, p.dir + Math.PI, p.lean] }));
+  // A ring of rings on the trunk, for the scaly look.
+  const rings = palms.flatMap((p) => [0.25, 0.45, 0.65, 0.85].map((f) => ({ ...p, f })));
+  instanced(scene, new THREE.CylinderGeometry(0.2, 0.2, 0.1, 7), mat('#6f5236'), rings, (r) => ({
+    x: r.x + (r.top.x - r.x) * r.f,
+    y: r.top.y * r.f,
+    z: r.z + (r.top.z - r.z) * r.f,
+    scale: [r.size * (1.05 - r.f * 0.35), 1, r.size * (1.05 - r.f * 0.35)],
+    rot: [0, r.dir + Math.PI, r.lean],
+  }), { shadow: false });
+  // Fronds: a rising stem, then a tapering leaf that arches down.
+  const fronds = palms.flatMap((p) => Array.from({ length: 8 }, (_, k) => ({ ...p, yaw: p.turn + (k / 8) * Math.PI * 2 + (k % 2) * 0.2, droop: k % 2 })));
+  const stem = new THREE.BoxGeometry(0.16, 0.06, 1.2).translate(0, 0, 0.6).rotateX(-0.35);
+  const leaf = new THREE.ConeGeometry(0.34, 1.7, 4).rotateX(Math.PI / 2).scale(1, 0.25, 1).translate(0, 0, 0.85).rotateX(0.75).translate(0, Math.sin(0.35) * 1.2, Math.cos(0.35) * 1.2);
+  const green = mat('#4e8a36');
+  const darker = mat('#3f7430');
+  for (const [geo, material] of [[stem, darker], [leaf, green]]) {
+    instanced(scene, geo, material, fronds, (f) => ({
+      x: f.top.x,
+      y: f.top.y - 0.05,
+      z: f.top.z,
+      scale: [f.size, f.size, f.size * (f.droop ? 0.9 : 1.05)],
+      rot: [0, f.yaw, 0],
+    }));
+  }
+  // Coconuts under the crown.
+  const nuts = palms.flatMap((p) => [0, 2.1, 4.2].map((k) => ({ ...p, k })));
+  instanced(scene, new THREE.SphereGeometry(0.13, 7, 5), mat('#6b4a24'), nuts, (n) => ({
+    x: n.top.x + Math.cos(n.k + n.turn) * 0.16 * n.size,
+    y: n.top.y - 0.18 * n.size,
+    z: n.top.z + Math.sin(n.k + n.turn) * 0.16 * n.size,
+    scale: [n.size, n.size, n.size],
+  }), { shadow: false });
+  // Reeds in clumps at the water's edge.
+  const reeds = [];
+  for (const w of layout.lake) {
+    for (let k = 0; k < 4; k += 1) {
+      const a = rng() * Math.PI * 2;
+      const d = w.r * 1.3 + 0.2 + rng() * 0.5;
+      const x = w.x + Math.cos(a) * d;
+      const z = w.z + Math.sin(a) * d;
+      if (layout.lake.some((o) => o !== w && Math.hypot(o.x - x, o.z - z) < o.r * 1.3)) continue; // that is open water
+      for (let n = 0; n < 5; n += 1) reeds.push({ x: x + (rng() - 0.5) * 0.6, z: z + (rng() - 0.5) * 0.6, size: 0.7 + rng() * 0.6, turn: rng() * Math.PI, tilt: rng() - 0.5 });
+    }
+  }
+  instanced(scene, new THREE.ConeGeometry(0.05, 1.3, 4).translate(0, 0.65, 0), mat('#7c9440'), reeds, (r) => ({ rot: [r.tilt * 0.4, r.turn, r.tilt * 0.3] }), { shadow: false });
 }
 
 /** The landmark: a stepped temple with a golden tip. */

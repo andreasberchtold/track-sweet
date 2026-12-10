@@ -339,8 +339,8 @@ forest gently uneven, the desert long, the frozen peaks three-cornered,
 the swamp ragged, the volcano an egg), and ends in a wall of its own rock (tall on the
 far side, low on the side towards the camera, so it never hides the
 hero). The ground is broken up by cliff ridges you walk
-around, big rocks, a river (a dry canyon in the desert, lava in the
-volcano) with one bridge that ends in a lake, and a landmark (an ancient
+around, big rocks, a river (a shallow stream into a palm oasis in the
+desert, lava in the volcano) with one bridge that ends in a lake, and a landmark (an ancient
 oak, a stepped temple, a heart of ice, a ruined tower, a glowing crater).
 Six treasure chests per world are tucked behind ridges, next to the
 landmark, by the lake and on the far bank of the river; walk up to one to

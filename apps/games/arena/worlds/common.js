@@ -503,7 +503,9 @@ export function buildTerrain(scene, layout, theme, rng) {
 
   // Water (or lava, or a chasm): overlapping discs on a wider bank.
   const liquids = [];
-  const pond = (pieces, look) => {
+  // lift: the lake sits a hair above the river, so where they meet the two
+  // surfaces (and their banks) do not flicker through each other.
+  const pond = (pieces, look, lift = 0) => {
     if (!pieces.length) return;
     // Flowing: the pattern drifts (lava slowly, water faster); a canyon stays still.
     const still = (look.rough ?? 0) >= 1;
@@ -514,7 +516,7 @@ export function buildTerrain(scene, layout, theme, rng) {
     liquids.push(liquid);
     // One mesh of overlapping discs, its pattern laid out in world space (every
     // 6 m), so it runs on seamlessly from disc to disc.
-    const discs = pieces.map((p) => new THREE.CircleGeometry(p.r * 1.3, 24).rotateX(-Math.PI / 2).translate(p.x, 0.05, p.z).toNonIndexed());
+    const discs = pieces.map((p) => new THREE.CircleGeometry(p.r * 1.3, 24).rotateX(-Math.PI / 2).translate(p.x, 0.05 + lift, p.z).toNonIndexed());
     const count = discs.reduce((n, g) => n + g.attributes.position.count, 0);
     const position = new Float32Array(count * 3);
     const normal = new Float32Array(count * 3);
@@ -539,15 +541,17 @@ export function buildTerrain(scene, layout, theme, rng) {
     water.receiveShadow = !look.glow;
     scene.add(water);
     const disc = new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2);
-    instanced(scene, disc, mat(look.shore), pieces, (p) => ({ y: 0.025, scale: [p.r * 1.3 + 0.9, 1, p.r * 1.3 + 0.9], rot: [0, 0, 0] }), { shadow: false, receive: true });
+    instanced(scene, disc, mat(look.shore), pieces, (p) => ({ y: 0.025 + lift / 2, scale: [p.r * 1.3 + 0.9, 1, p.r * 1.3 + 0.9], rot: [0, 0, 0] }), { shadow: false, receive: true });
   };
   pond(layout.river.pieces, theme.river);
-  pond(layout.lake, theme.lake ?? theme.river);
+  pond(layout.lake, theme.lake ?? theme.river, 0.03);
   // Stones along the banks.
-  const bank = layout.river.pieces.filter((p, i) => i % 3 === 1 && !p.bridge && Math.hypot(p.x, p.z) < edgeAt(Math.atan2(p.z, p.x)));
-  instanced(scene, new THREE.DodecahedronGeometry(1, 0), stone, bank, (p, i) => ({
-    x: p.x + Math.cos(p.x * 3) * (p.r * 1.3 + 0.5),
-    z: p.z + Math.sin(p.x * 3) * (p.r * 1.3 + 0.5),
+  const water = [...layout.river.pieces, ...layout.lake];
+  const bank = layout.river.pieces
+    .filter((p, i) => i % 3 === 1 && !p.bridge && Math.hypot(p.x, p.z) < edgeAt(Math.atan2(p.z, p.x)))
+    .map((p) => ({ x: p.x + Math.cos(p.x * 3) * (p.r * 1.3 + 0.5), z: p.z + Math.sin(p.x * 3) * (p.r * 1.3 + 0.5), seed: p }))
+    .filter((b) => water.every((w) => Math.hypot(w.x - b.x, w.z - b.z) > w.r * 1.3 + 0.2)); // on the bank, never out in the water
+  instanced(scene, new THREE.DodecahedronGeometry(1, 0), stone, bank, ({ seed: p }) => ({
     y: 0.15,
     scale: [0.5, 0.35, 0.45],
     rot: [p.z, p.x, 0],
