@@ -50,7 +50,10 @@ import { ARENA_RADIUS } from './layout.js';
 import { createBossFight } from './bossfight.js';
 import { MAP_CELLS, createMap, explore, readExplored, writeExplored } from './minimap.js';
 import { bossArena, merchantStall, portalGate } from './worlds/common.js';
-import { DEFAULT_LOOK, bolt, campTimer, chestModel, enemyShot, healthBar, hero, levelLabel, lightning, lootDrop, slashArc, splashRing } from './models.js';
+import { hero } from './herofigure.js';
+import { DEFAULT_APPEARANCE } from './appearance.js';
+import { appearanceChooser, heroFigure } from './looks.js';
+import { DEFAULT_LOOK, bolt, campTimer, chestModel, enemyShot, healthBar, levelLabel, lightning, lootDrop, slashArc, splashRing } from './models.js';
 import { createInput } from './input.js';
 import { setSound, sfx } from './sfx.js';
 import { renderHeroSheet } from './herosheet.js';
@@ -225,6 +228,7 @@ export function mount({ root, store, leave }) {
     fitCamera();
     save.hp = Math.min(save.hp, stats.maxHp);
     showWeapon();
+    player.setAppearance(save.appearance ?? DEFAULT_APPEARANCE);
     player.setLook(currentLook());
     updateHud();
   }
@@ -249,6 +253,7 @@ export function mount({ root, store, leave }) {
       gear: { ...save.gear },
       items: [...save.items],
       looks: { ...save.looks },
+      appearance: save.appearance && { ...save.appearance },
       bosses: { ...save.bosses },
       misses: { ...save.misses },
       bossMisses: { ...save.bossMisses },
@@ -1134,6 +1139,37 @@ export function mount({ root, store, leave }) {
     }
   }
 
+  function setAppearance(next) {
+    save.appearance = { ...next };
+    player.setAppearance(save.appearance);
+    persist();
+  }
+
+  /** Choosing the hero, the first time a game starts (and once for saves from before heroes could be chosen). */
+  function chooseHero() {
+    if (panel || !openPanel('hero-new')) return;
+    save.appearance ??= { ...DEFAULT_APPEARANCE };
+    const figure = heroFigure(save, () => currentLook());
+    panelCleanup = () => figure.dispose();
+    const draw = () => {
+      const body = overlay.querySelector('.ar-panel__body');
+      const scroll = body?.scrollTop ?? 0;
+      mountNodes(
+        overlay,
+        h(
+          'div',
+          { class: 'ar-panel ar-panel--wide ar-creator', role: 'dialog', 'aria-label': 'Your hero' },
+          panelHead({ title: 'Your hero', meta: 'Choose how your hero looks. You can change it any time under Hero → Looks.', onClose: closePanel }),
+          h('div', { class: 'ar-panel__body' }, figure.element(), appearanceChooser(save, { setAppearance, redraw: draw })),
+          h('button', { class: 'ar-btn ar-btn--primary', type: 'button', onclick: closePanel }, 'Start the adventure'),
+        ),
+      );
+      if (body) overlay.querySelector('.ar-panel__body').scrollTop = scroll;
+    };
+    draw();
+    persist();
+  }
+
   function setLook(slot, id) {
     if (id === null) delete save.looks[slot];
     else save.looks[slot] = id;
@@ -1159,6 +1195,7 @@ export function mount({ root, store, leave }) {
         },
         equipStaff,
         setLook,
+        setAppearance,
         look: () => currentLook(),
         upgrade(staff) {
           const cost = save.weapons[staff] === undefined ? null : upgradeCost(save.weapons[staff]);
@@ -1200,6 +1237,7 @@ export function mount({ root, store, leave }) {
           return true;
         },
         setLook,
+        setAppearance,
         equip(slot, id) {
           save.gear[slot] = id;
           refreshStats();
@@ -1584,7 +1622,9 @@ export function mount({ root, store, leave }) {
   };
   document.addEventListener('visibilitychange', onVisibility);
 
-  loadWorld(save.world, null);
+  loadWorld(save.world, null).then(() => {
+    if (!save.appearance) chooseHero();
+  });
 
   // For the browser test.
   frame.arena = {

@@ -108,6 +108,17 @@ def main():
             # 2. Full screen, in the forest; only the forest's module is loaded.
             card.click()
             ready(page)
+            # A new game starts with choosing the hero.
+            creator = page.get_by_role("dialog", name="Your hero")
+            expect(creator.locator(".ar-preview canvas")).to_be_visible()
+            creator.get_by_role("button", name="Female").click()
+            creator.get_by_role("button", name="Ponytail").click()
+            creator.get_by_role("button", name="Auburn").click()
+            expect(creator.get_by_role("button", name="Ponytail")).to_have_attribute("aria-pressed", "true")
+            shot(page, "0-hero")
+            creator.get_by_role("button", name="Start the adventure").click()
+            expect(creator).to_have_count(0)
+            assert page.evaluate(f"[{GAME}.save.appearance.body, {GAME}.save.appearance.hair, {GAME}.save.appearance.hairColour]") == ["f", "ponytail", "#b4462f"]
             box = page.locator(".ar-root").bounding_box()
             assert box == {"x": 0, "y": 0, "width": 412, "height": 860}, box
             # On a tall phone screen the camera stands back so the staff's reach fits.
@@ -288,7 +299,8 @@ def main():
             # 8. The boss: strong hero from a savegame. It ignores you outside its
             # ring; inside, the ring is sealed and it fights with its moves.
             strong = {"game": "arena", "version": 2, "save": {"version": 2, "level": 30, "gold": 100, "world": "forest", "player": {"x": 0, "z": -24},
-                      "weapons": {"spark": 0, "ember": 10}, "equipped": "ember", "items": ["forest-hat-rare"], "gear": {"hat": "forest-hat-rare"}}}
+                      "weapons": {"spark": 0, "ember": 10}, "equipped": "ember", "items": ["forest-hat-rare"], "gear": {"hat": "forest-hat-rare"},
+                      "appearance": {"body": "m", "hair": "spiky", "beard": "full", "glasses": True}}}
             dialog = load_file(page, strong)
             expect(dialog.get_by_role("status")).to_contain_text("Savegame loaded: level 30 in the Whispering Forest")
             dialog.get_by_role("button", name="Close").click()
@@ -359,6 +371,8 @@ def main():
             page.get_by_role("link", name="Arena").click()
             ready(page)
             assert page.evaluate(f"{GAME}.save.level") == 30
+            assert page.evaluate(f"[{GAME}.save.appearance.hair, {GAME}.save.appearance.glasses]") == ["spiky", True]
+            expect(page.get_by_role("dialog", name="Your hero")).to_have_count(0)  # only for a new hero
 
             # 11b. New Game+ after the last boss: same worlds, stronger enemies.
             beaten = {"game": "arena", "version": 3, "save": {"version": 3, "level": 60, "gold": 1000, "world": "volcano", "player": {"x": 0, "z": 0},
@@ -395,6 +409,7 @@ def main():
             page.set_viewport_size({"width": 1280, "height": 800})
             page.get_by_role("link", name="Arena").click()
             ready(page)
+            page.get_by_role("dialog", name="Your hero").get_by_role("button", name="Start the adventure").click()  # after the reset
             go_near(page, "slime", 6)
             wait_until(page, f"{GAME}.save.kills >= 1", 20000)
             shot(page, "6-wide")

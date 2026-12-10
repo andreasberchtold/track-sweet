@@ -340,3 +340,13 @@ test('savegame v3: round, chests and maps are kept; junk is dropped', () => {
   const old = normalizeSave({ ...newSave(), version: 2, cycle: undefined, chests: undefined, maps: undefined });
   assert.deepEqual([old.cycle, old.chests, old.maps], [0, {}, {}]);
 });
+
+test('hero appearance: chosen once, checked on loading, unknown values fall back', async () => {
+  const { DEFAULT_APPEARANCE, normalizeAppearance } = await import('../apps/games/arena/appearance.js');
+  assert.equal(newSave().appearance, null);
+  assert.equal(normalizeSave(newSave()).appearance, null); // not chosen yet: the game asks
+  const s = normalizeSave({ ...newSave(), appearance: { body: 'f', hair: 'braids', hairColour: '#b4462f', skin: '#123456', beard: 'wizard', glasses: 'yes', ears: 'elf' } });
+  assert.deepEqual(s.appearance, { ...DEFAULT_APPEARANCE, body: 'f', hair: 'braids', hairColour: '#b4462f', ears: 'elf' });
+  assert.equal(normalizeAppearance('nonsense'), null);
+  assert.equal(normalizeAppearance({ glasses: true }).glasses, true);
+});

@@ -7,6 +7,7 @@ import { SLOTS, SLOT_NAMES, item as getItem } from './gear.js';
 import { lookColour, slotIcon } from './icons.js';
 import { WEAPONS } from './weapons.js';
 import { createPreview } from './preview.js';
+import { APPEARANCE, DEFAULT_APPEARANCE } from './appearance.js';
 
 /**
  * A 3D figure that lives across redraws of a screen (its canvas keeps its
@@ -18,7 +19,7 @@ export function heroFigure(save, look) {
   return {
     element(size = 'large') {
       preview ??= createPreview();
-      preview.update(look(), save.equipped, WEAPONS[save.equipped].color);
+      preview.update(look(), save.equipped, WEAPONS[save.equipped].color, save.appearance ?? DEFAULT_APPEARANCE);
       preview.element.classList.toggle('ar-preview--small', size === 'small');
       return preview.element;
     },
@@ -64,4 +65,65 @@ export function looksChooser(save, { setLook, redraw }) {
       owned.length ? null : h('p', { class: 'ar-panel__note' }, `Find or buy ${SLOT_NAMES[slot].toLowerCase()}s to unlock their looks.`),
     );
   });
+}
+
+const SKIN_NAMES = ['Fair', 'Light', 'Warm', 'Tan', 'Brown', 'Deep'];
+const HAIR_NAMES = ['Black', 'Dark brown', 'Brown', 'Auburn', 'Blond', 'Silver', 'Blue', 'Pink'];
+const EYE_NAMES = ['Brown', 'Blue', 'Green', 'Grey', 'Violet'];
+
+/** The person under the gear: body, skin, hair, eyes, beard, ears, glasses. setAppearance(next), then redraw(). */
+export function appearanceChooser(save, { setAppearance, redraw }) {
+  const app = { ...DEFAULT_APPEARANCE, ...save.appearance };
+  const set = (key, value) => {
+    setAppearance({ ...app, [key]: value });
+    redraw();
+  };
+  const chips = (key, label) =>
+    h(
+      'div',
+      { class: 'ar-appearance__row', role: 'group', 'aria-label': label },
+      h('span', { class: 'ar-appearance__label' }, label),
+      h(
+        'div',
+        { class: 'ar-appearance__chips' },
+        APPEARANCE[key].map(([id, name]) => h('button', { class: `ar-chipbtn${app[key] === id ? ' is-on' : ''}`, type: 'button', 'aria-pressed': String(app[key] === id), onclick: () => set(key, id) }, name)),
+      ),
+    );
+  const swatches = (key, label, names) =>
+    h(
+      'div',
+      { class: 'ar-appearance__row', role: 'group', 'aria-label': label },
+      h('span', { class: 'ar-appearance__label' }, label),
+      h(
+        'div',
+        { class: 'ar-appearance__chips' },
+        APPEARANCE[key].map((colour, i) =>
+          h('button', { class: `ar-swatch${app[key] === colour ? ' is-on' : ''}`, type: 'button', style: { '--swatch': colour }, 'aria-pressed': String(app[key] === colour), 'aria-label': names[i], title: names[i], onclick: () => set(key, colour) }),
+        ),
+      ),
+    );
+  return h(
+    'section',
+    { class: 'ar-appearance' },
+    chips('body', 'Body'),
+    swatches('skin', 'Skin', SKIN_NAMES),
+    chips('hair', 'Hair'),
+    swatches('hairColour', 'Hair colour', HAIR_NAMES),
+    swatches('eyes', 'Eyes', EYE_NAMES),
+    chips('beard', 'Beard'),
+    chips('ears', 'Ears'),
+    h(
+      'div',
+      { class: 'ar-appearance__row', role: 'group', 'aria-label': 'Glasses' },
+      h('span', { class: 'ar-appearance__label' }, 'Glasses'),
+      h(
+        'div',
+        { class: 'ar-appearance__chips' },
+        [
+          [false, 'None'],
+          [true, 'Round glasses'],
+        ].map(([on, name]) => h('button', { class: `ar-chipbtn${app.glasses === on ? ' is-on' : ''}`, type: 'button', 'aria-pressed': String(app.glasses === on), onclick: () => set('glasses', on) }, name)),
+      ),
+    ),
+  );
 }

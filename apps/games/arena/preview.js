@@ -1,9 +1,9 @@
-// A small 3D view of the hero for the merchant's Looks tab: drag to turn it
+// A small 3D view of the hero (Hero screen, merchant, choosing a hero): drag to turn it
 // around; it turns slowly by itself when left alone. It has its own little
 // renderer and is freed when the tab or the screen closes.
 
 import * as THREE from '../lib/three/three.module.min.js';
-import { hero } from './models.js';
+import { hero } from './herofigure.js';
 
 export function createPreview() {
   const canvas = document.createElement('canvas');
@@ -71,7 +71,8 @@ export function createPreview() {
 
   return {
     element,
-    update(look, weapon, colour) {
+    update(look, weapon, colour, appearance) {
+      if (appearance) figure.setAppearance(appearance);
       figure.setLook(look);
       figure.setWeapon(weapon, colour);
     },

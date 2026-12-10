@@ -10,6 +10,7 @@ import { MAX_LEVEL, WORLD_RADIUS, playerStats } from './logic.js';
 import { MAX_CYCLE, SLOTS, item as getItem } from './gear.js';
 import { MAX_UPGRADE, WEAPONS } from './weapons.js';
 import { WORLD_IDS, isUnlocked } from './worlds/index.js';
+import { normalizeAppearance } from './appearance.js';
 
 export const SAVE_ID = 'arena-save';
 export const SAVE_VERSION = 3;
@@ -36,6 +37,7 @@ export function newSave() {
     cycle: 0, // New Game+ round: 0 the first time through
     chests: {}, // world -> ids of chests opened in this round
     maps: {}, // world -> explored map cells (see minimap.js), kept across rounds
+    appearance: null, // the hero's body, skin, hair, ... (appearance.js); null until chosen
   };
 }
 
@@ -75,6 +77,7 @@ export function normalizeSave(raw) {
     if (m) s.bossMisses[id] = m;
   }
 
+  s.appearance = normalizeAppearance(data.appearance);
   s.cycle = Math.round(num(data.cycle, 0, 0, MAX_CYCLE));
   for (const id of WORLD_IDS) {
     const opened = data.chests?.[id];

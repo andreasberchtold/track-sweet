@@ -14,7 +14,7 @@ import { MAX_UPGRADE, WEAPONS, WEAPON_ORDER, describeWeapon, isMelee, upgradeCos
 import { WORLDS, worldInfo } from './worlds/index.js';
 import { lookColour, slotIcon } from './icons.js';
 import { panelHead, tabs } from './ui.js';
-import { heroFigure, looksChooser } from './looks.js';
+import { appearanceChooser, heroFigure, looksChooser } from './looks.js';
 
 const NAMES = { ...SLOT_NAMES, staff: 'Weapon' };
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -23,7 +23,8 @@ let lastTab = 'gear'; // remembered while the page is open
 /**
  * ctx: { save, slot (to open), highlight (item id to point at), actions:
  * { close, equip(slot, id|null), equipStaff(id), upgrade(weapon) -> bool,
- * setLook(slot, id|null|'none'), look() -> the look shown } }. Returns a
+ * setLook(slot, id|null|'none'), setAppearance(appearance), look() -> the look
+ * shown } }. Returns a
  * clean-up function (frees the 3D figure).
  */
 export function renderHeroSheet(container, ctx) {
@@ -89,8 +90,11 @@ export function renderHeroSheet(container, ctx) {
     return h(
       'div',
       { class: 'ar-looks' },
-      h('p', { class: 'ar-panel__note' }, 'Wear one item for its stats, show another. Looks cost nothing.'),
       figure.element(),
+      h('h3', { class: 'ar-panel__sub' }, 'Your hero'),
+      appearanceChooser(save, { setAppearance: actions.setAppearance, redraw: () => draw() }),
+      h('h3', { class: 'ar-panel__sub' }, 'Gear looks'),
+      h('p', { class: 'ar-panel__note' }, 'Wear one item for its stats, show another. Looks cost nothing.'),
       looksChooser(save, { setLook: actions.setLook, redraw: () => draw() }),
     );
   }

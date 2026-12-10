@@ -291,6 +291,9 @@ dictionary (SCOWL, see `LICENSE-words.txt`) via
 appending keeps the earlier days unchanged.
 
 **Arena** (3D action RPG). Full screen, with its own "‹ Games" button.
+A new game starts with choosing your hero: male or female, skin, hair and
+hair colour, eyes, beard, human or elf ears, glasses (changed any time
+under Hero → Looks).
 The mage attacks the nearest enemy in range by itself; you steer with WASD
 or the arrow keys (physical keys, so the same on QWERTZ), or drag anywhere
 for a joystick under your finger.
@@ -372,8 +375,8 @@ the mage looks. Weapons are upgraded here with gold, up to +10: the card
 shows exactly what the next step gives in numbers (damage per hit, attacks
 per second, damage per second, and on some steps one more target, a bigger
 splash or one more lightning jump, marked "New"), and an upgrade gets a
-flash, sparks, a chime and the new numbers counting up. "Looks" lets any item you own lend its look to a slot (the
-same as at the merchant). "Stats" shows the
+flash, sparks, a chime and the new numbers counting up. "Looks" changes the hero's appearance and lets any item you
+own lend its look to a slot (the same as at the merchant). "Stats" shows the
 hero's numbers with the weapon in hand, bonuses from equipment and
 progress.
 
@@ -422,7 +425,9 @@ items), `save.js`, `layout.js` (each world's cliffs, river, rocks,
 landmark, chests and boss plateau, seeded and checked to be reachable),
 `worlds/index.js` (the list of worlds and where gates are). The boss fights
 are in `bossfight.js` (moves, phases, warnings, the sealed ring). 3D:
-`models.js` (the hero and its looks, effects, chests), `preview.js` (the
+`herofigure.js` (the hero: the person from `appearance.js` and the gear's
+looks, merged into a few meshes), `models.js` (hats, weapons, effects,
+chests), `preview.js` (the
 turnable hero figure) and `looks.js` (choosing looks, used by the Hero
 screen and the merchant), `worlds/common.js` (ground, the terrain from the
 layout, instanced decorations, particles, gates, the boss arena, the

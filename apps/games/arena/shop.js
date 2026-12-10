@@ -7,7 +7,7 @@ import { RARITIES, SLOT_NAMES, STATS, compareItem, price, shopStock, item as get
 import { WORLDS, unlockedWorlds } from './worlds/index.js';
 import { lookColour, slotIcon } from './icons.js';
 import { WEAPONS } from './weapons.js';
-import { heroFigure, looksChooser } from './looks.js';
+import { appearanceChooser, heroFigure, looksChooser } from './looks.js';
 import { panelHead, tabs } from './ui.js';
 
 /** ctx: { save, actions: { close, buy(id, price) -> bool, buyWeapon(id, price) -> bool, setLook(slot, id|null|'none'), equip(slot, id), look() -> current look } } */
@@ -154,7 +154,15 @@ export function renderShop(container, ctx) {
 
   const figure = heroFigure(save, actions.look);
   function looks() {
-    return h('div', { class: 'ar-looks' }, figure.element(), looksChooser(save, { setLook: actions.setLook, redraw: draw }));
+    return h(
+      'div',
+      { class: 'ar-looks' },
+      figure.element(),
+      h('h3', { class: 'ar-panel__sub' }, 'Your hero'),
+      appearanceChooser(save, { setAppearance: actions.setAppearance, redraw: draw }),
+      h('h3', { class: 'ar-panel__sub' }, 'Gear looks'),
+      looksChooser(save, { setLook: actions.setLook, redraw: draw }),
+    );
   }
 
   draw();
