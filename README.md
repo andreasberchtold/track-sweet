@@ -309,7 +309,9 @@ Worlds. Five worlds, each with its own look, light, enemies and boss:
 | Volcanic Wastes | 37 to 45 | ash hounds, lava golems, fire imps (shoot) | The Magma Lord |
 
 Every world has a safe clearing in the middle and three rings of camps
-that get harder outwards. The ground is broken up by cliff ridges you walk
+that get harder outwards, and ends in a wall of its own rock (tall on the
+far side, low on the side towards the camera, so it never hides the
+hero). The ground is broken up by cliff ridges you walk
 around, big rocks, a river (a dry canyon in the desert, lava in the
 volcano) with one bridge that ends in a lake, and a landmark (an ancient
 oak, a stepped temple, a heart of ice, a ruined tower, a glowing crater).

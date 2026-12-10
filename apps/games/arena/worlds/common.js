@@ -440,6 +440,7 @@ export function buildTerrain(scene, layout, theme, rng) {
     shade: rng(),
     tilt: rng(),
   }));
+  cliffs.push(...edgeWall(rng, theme.shape === 'spire'));
   const stone = textured(theme.cliff, 'stone', [2, 2], theme.shape === 'spire' ? { roughness: 0.45, metalness: 0.15 } : {});
   if (theme.shape === 'spire') {
     // Jagged black rock: a big cone and a smaller one leaning beside it.
@@ -562,6 +563,29 @@ export function buildTerrain(scene, layout, theme, rng) {
   }
 
   return { obstacles: layout.walls.filter((w) => w.kind !== 'landmark').map((w) => ({ x: w.x, z: w.z, r: w.r })), liquids };
+}
+
+/**
+ * The edge of the world: an unbroken wall of the world's rock right where
+ * the hero stops, so the way is visibly blocked. Tall on the far side, low on
+ * the side towards the camera (it looks from the south), so it never hides
+ * the hero.
+ */
+function edgeWall(rng, spiky) {
+  const pieces = [];
+  const n = Math.round((Math.PI * 2 * WORLD_RADIUS) / 1.45);
+  let lump = rng() * 10;
+  for (let i = 0; i < n; i += 1) {
+    const a = (i / n) * Math.PI * 2;
+    const r = 1.3 + rng() * 0.45;
+    const dist = WORLD_RADIUS + r * 0.72; // the rock face is where the hero stops
+    const far = (1 - Math.sin(a)) / 2; // 1 opposite the camera, 0 next to it
+    lump += 0.35;
+    const wobble = (Math.sin(lump) + Math.sin(lump * 2.7) * 0.5) * 0.6;
+    const h = Math.max(1, 1.2 + far * far * (spiky ? 3.2 : 4.2) + wobble + rng() * 0.8);
+    pieces.push({ x: Math.cos(a) * dist, z: Math.sin(a) * dist, r, h, rock: false, turn: rng() * Math.PI * 2, shade: rng(), tilt: rng() });
+  }
+  return pieces;
 }
 
 /** Places decorations keep free: the passes, the chests, the boss's plateau, the gate and the landmark. */
