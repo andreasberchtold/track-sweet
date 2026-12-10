@@ -2,6 +2,8 @@
 // ground broken up by natural features, so there is something to find and
 // some ways are clearly blocked.
 //
+//  - The outline: no world is a circle; each has its own (long, lobed, an
+//    egg, ...), as radii all the way round (`edge`, see edgeOf()).
 //  - Cliff ridges: long, bending walls of rock you have to walk around.
 //  - A river (or chasm) from the edge of the world inwards, ending in a lake,
 //    with one bridge: cross there or walk round the lake.
@@ -16,12 +18,59 @@
 // drawing: ridges, river (+ bridge), lake, rocks, landmark, boss, gate,
 // chests and passes (the bridge and the boss's pass, kept free).
 
-import { SAFE_RADIUS, WORLD_RADIUS, seeded } from './logic.js';
+import { SAFE_RADIUS, WORLD_RADIUS, edgeFrom, seeded } from './logic.js';
 
 export const ARENA_RADIUS = 11; // the boss's ring of stones
 export const PLATEAU = 17; // radius of the cliffs round the boss
-const BOSS_R = 47;
-const GATE_R = 62.5;
+const EDGE_SAMPLES = 144;
+
+// Each world's outline: about 58 m from the middle, with waves of its own
+// ([how many round, how far in and out in metres]): gently uneven, long,
+// three lobes, ragged, an egg.
+const SHAPES = [
+  [
+    [2, 4],
+    [3, 5],
+    [5, 2],
+  ],
+  [
+    [2, 13],
+    [4, 2.5],
+  ],
+  [
+    [3, 10],
+    [6, 2],
+  ],
+  [
+    [2, 5],
+    [3, 4],
+    [4, 5],
+    [7, 2],
+  ],
+  [
+    [1, 8],
+    [2, 8],
+    [3, 3],
+  ],
+];
+
+/** The outline of world `seed` as radii at even angles all the way round. */
+function outline(seed, rng) {
+  const waves = SHAPES[(seed - 1) % SHAPES.length].map(([k, amp]) => [k, amp, rng() * Math.PI * 2]);
+  const wobble = [7, 11].map((k) => [k, 0.6 + rng() * 0.5, rng() * Math.PI * 2]);
+  return Array.from({ length: EDGE_SAMPLES }, (_, i) => {
+    const a = (i / EDGE_SAMPLES) * Math.PI * 2;
+    const r = 58 + [...waves, ...wobble].reduce((sum, [k, amp, phase]) => sum + amp * Math.sin(k * a + phase), 0);
+    return Math.round(Math.max(40, Math.min(WORLD_RADIUS - 2, r)) * 100) / 100;
+  });
+}
+
+/** The outline as a function of the angle (cached per layout). */
+const edges = new WeakMap();
+export function edgeOf(layout) {
+  if (!edges.has(layout)) edges.set(layout, edgeFrom(layout.edge));
+  return edges.get(layout);
+}
 const STEP = 1.5; // metres between cliff pieces
 const TAU = Math.PI * 2;
 
@@ -31,14 +80,17 @@ const polar = (angle, r) => ({ x: Math.cos(angle) * r, z: Math.sin(angle) * r })
 export function worldLayout(seed = 1) {
   let layout = null;
   for (let variant = 0; variant < 40; variant += 1) {
-    layout = attempt(seeded(seed * 7919 + 13 + variant * 101));
+    layout = attempt(seeded(seed * 7919 + 13 + variant * 101), outline(seed, seeded(seed * 31 + 7)));
     const targets = [layout.boss, layout.gate, ...layout.chests];
-    if (targets.every((t) => reachable(layout, t))) return layout;
+    // Everything can be reached, and the boss only through its pass.
+    const closed = !reachable({ edge: layout.edge, walls: [...layout.walls, { ...layout.passes[0], r: 6 }] }, layout.boss);
+    if (closed && targets.every((t) => reachable(layout, t))) return layout;
   }
   return layout;
 }
 
-function attempt(rng) {
+function attempt(rng, edge) {
+  const edgeAt = edgeFrom(edge);
   const walls = [];
   const clear = (p, gap, kinds = null) => walls.every((w) => (kinds && !kinds.includes(w.kind)) || dist(w, p) >= w.r + gap);
   const wave = (k) => {
@@ -46,12 +98,18 @@ function attempt(rng) {
     const b = rng() * TAU;
     return (t) => (Math.sin(t * k + a) + Math.sin(t * k * 2.3 + b) * 0.5) / 1.5; // smooth -1..1
   };
-  const inside = (p, margin = 0.5) => Math.hypot(p.x, p.z) < WORLD_RADIUS - margin;
+  const inside = (p, margin = 0.5) => Math.hypot(p.x, p.z) < edgeAt(Math.atan2(p.z, p.x)) - margin;
 
-  // The boss's plateau: a ring of cliffs round the boss, open on one side.
-  const bossAngle = rng() * TAU;
-  const boss = { ...polar(bossAngle, BOSS_R), angle: bossAngle };
-  const gate = { ...polar(bossAngle, GATE_R), angle: bossAngle };
+  // The boss's plateau: a ring of cliffs round the boss, open on one side,
+  // in a part of the world that reaches far out (the best of a few tries).
+  let bossAngle = rng() * TAU;
+  for (let i = 0; i < 6; i += 1) {
+    const a = rng() * TAU;
+    if (edgeAt(a) > edgeAt(bossAngle)) bossAngle = a;
+  }
+  const reach = edgeAt(bossAngle);
+  const boss = { ...polar(bossAngle, reach - PLATEAU), angle: bossAngle };
+  const gate = { ...polar(bossAngle, reach - 1.5), angle: bossAngle };
   const side = rng() < 0.5 ? -1 : 1;
   const toCentre = bossAngle + Math.PI;
   const entry = toCentre + side * (1.15 + rng() * 0.35); // the pass: in from the side, not straight on
@@ -63,7 +121,7 @@ function attempt(rng) {
     const a = (i / n) * TAU;
     if (Math.abs(Math.atan2(Math.sin(a - entry), Math.cos(a - entry))) < 0.32) continue;
     const p = { x: boss.x + Math.cos(a) * PLATEAU, z: boss.z + Math.sin(a) * PLATEAU };
-    if (!inside(p)) continue;
+    if (!inside(p, -3)) continue; // past the edge: the edge closes it (pieces a little past it overlap the wall)
     const piece = { ...p, r: 1.35, kind: 'cliff', h: 4.6 + height(i * 0.4) * 1.4 };
     walls.push(piece);
     plateau.push(piece);
@@ -77,7 +135,7 @@ function attempt(rng) {
   const bridgeR = 37 + rng() * 6;
   const river = { pieces: [], bridge: null };
   let previous = null;
-  for (let r = WORLD_RADIUS + 1; r >= riverEnd; r -= 1.2) {
+  for (let r = edgeAt(riverAngle) + 2; r >= riverEnd; r -= 1.2) {
     const p = polar(riverAngle + bend(r) * (9 / r), r);
     const piece = { ...p, r: 1.6, kind: 'water', h: 0 };
     if (Math.abs(r - bridgeR) < 3.2) {
@@ -110,7 +168,7 @@ function attempt(rng) {
   let landmark = null;
   for (let tries = 0; tries < 80 && !landmark; tries += 1) {
     const p = { ...polar(rng() * TAU, 28 + rng() * 14), r: 3, kind: 'landmark', h: 0 };
-    if (dist(p, boss) > PLATEAU + 12 && clear(p, 8)) landmark = p;
+    if (inside(p, 8) && dist(p, boss) > PLATEAU + 12 && clear(p, 8)) landmark = p;
   }
   if (landmark) walls.push(landmark);
 
@@ -147,7 +205,7 @@ function attempt(rng) {
   const rocks = [];
   for (let tries = 0; tries < 60 && rocks.length < 8; tries += 1) {
     const p = { ...polar(rng() * TAU, 17 + rng() * 42), r: 1.8 + rng() * 1.6, kind: 'rock', h: 2 + rng() * 2.5 };
-    if (dist(p, boss) > PLATEAU + 4 && passes.every((q) => dist(p, q) > q.r + p.r + 2) && clear(p, p.r + 3.5)) {
+    if (inside(p, p.r + 3) && dist(p, boss) > PLATEAU + 4 && passes.every((q) => dist(p, q) > q.r + p.r + 2) && clear(p, p.r + 3.5)) {
       rocks.push(p);
       walls.push(p);
     }
@@ -182,7 +240,7 @@ function attempt(rng) {
   }
   chests.sort((a, b) => a.id.localeCompare(b.id));
 
-  return { walls, ridges, plateau, river, lake, lakeCentre, rocks, landmark, boss, gate, chests, passes, safe: SAFE_RADIUS };
+  return { edge, walls, ridges, plateau, river, lake, lakeCentre, rocks, landmark, boss, gate, chests, passes, safe: SAFE_RADIUS };
 }
 
 /**
@@ -192,12 +250,15 @@ function attempt(rng) {
  */
 export function reachable(layout, target, cell = 0.75, hero = 0.45) {
   const R = WORLD_RADIUS;
+  const edgeAt = layout.edge ? edgeFrom(layout.edge) : () => 64;
   const size = Math.ceil((2 * R) / cell);
   const at = (gx, gz) => gz * size + gx;
   const blocked = new Uint8Array(size * size);
   for (let gz = 0; gz < size; gz += 1) {
     for (let gx = 0; gx < size; gx += 1) {
-      if (Math.hypot(-R + (gx + 0.5) * cell, -R + (gz + 0.5) * cell) > R - hero) blocked[at(gx, gz)] = 1;
+      const x = -R + (gx + 0.5) * cell;
+      const z = -R + (gz + 0.5) * cell;
+      if (Math.hypot(x, z) > edgeAt(Math.atan2(z, x)) - hero) blocked[at(gx, gz)] = 1;
     }
   }
   for (const w of layout.walls) {

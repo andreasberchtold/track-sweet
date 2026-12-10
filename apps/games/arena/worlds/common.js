@@ -3,10 +3,19 @@
 // fireflies), portal gates, the boss arena and the merchant's stall.
 
 import * as THREE from '../../lib/three/three.module.min.js';
-import { SAFE_RADIUS, WORLD_RADIUS, seeded } from '../logic.js';
+import { SAFE_RADIUS, WORLD_RADIUS, circleEdge, seeded } from '../logic.js';
+import { edgeOf } from '../layout.js';
 import { texture, wind } from './textures.js';
 
 export { THREE, seeded, SAFE_RADIUS, WORLD_RADIUS, texture };
+
+// The outline of the world being built (worlds are built one at a time):
+// the ground rises behind it, decorations stay inside, the edge wall follows it.
+let edgeAt = circleEdge(64);
+/** Call first in a world's build(): everything after follows its outline. */
+export function useLayout(layout) {
+  edgeAt = edgeOf(layout);
+}
 
 export const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, flatShading: true, ...extra });
 
@@ -84,8 +93,9 @@ export function ground(scene, rng, colourAt, { hills = 1, roughness = 1, detail 
     const x = pos.getX(i);
     const z = pos.getZ(i);
     const r = Math.hypot(x, z);
-    if (r > WORLD_RADIUS + 3) {
-      const rise = (r - WORLD_RADIUS - 3) ** 1.25 * 0.35 * hills;
+    const beyond = r - edgeAt(Math.atan2(z, x)) - 3;
+    if (beyond > 0) {
+      const rise = beyond ** 1.25 * 0.35 * hills;
       pos.setY(i, rise * (0.7 + 0.3 * Math.sin(x * 0.3) * Math.cos(z * 0.27)));
     }
     const c = colourAt(x, z, r, rng);
@@ -124,6 +134,7 @@ export function scatter(rng, count, { obstacles, avoid = [], minR = SAFE_RADIUS 
     const z = Math.sin(angle) * dist;
     const s = size[0] + rng() * (size[1] - size[0]);
     const r = radius * s;
+    if (dist > edgeAt(angle) - (WORLD_RADIUS - maxR)) continue; // beyond the world's edge
     if (avoid.some((a) => Math.hypot(a.x - x, a.z - z) < a.r + r)) continue;
     if (obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r + spacing)) continue;
     if (out.some((o) => Math.hypot(o.x - x, o.z - z) < r + spacing)) continue;
@@ -137,7 +148,7 @@ export function scatter(rng, count, { obstacles, avoid = [], minR = SAFE_RADIUS 
 export function edgeRing(rng, count, from = 1.5, depth = 7, size = [1, 1.8]) {
   return Array.from({ length: count }, (_, i) => {
     const angle = (i / count) * Math.PI * 2 + rng() * 0.05;
-    const dist = WORLD_RADIUS + from + rng() * depth;
+    const dist = edgeAt(angle) + from + rng() * depth;
     return { x: Math.cos(angle) * dist, z: Math.sin(angle) * dist, size: size[0] + rng() * (size[1] - size[0]), turn: rng() * Math.PI * 2, shade: rng(), tilt: rng() };
   });
 }
@@ -533,7 +544,7 @@ export function buildTerrain(scene, layout, theme, rng) {
   pond(layout.river.pieces, theme.river);
   pond(layout.lake, theme.lake ?? theme.river);
   // Stones along the banks.
-  const bank = layout.river.pieces.filter((p, i) => i % 3 === 1 && !p.bridge && Math.hypot(p.x, p.z) < WORLD_RADIUS);
+  const bank = layout.river.pieces.filter((p, i) => i % 3 === 1 && !p.bridge && Math.hypot(p.x, p.z) < edgeAt(Math.atan2(p.z, p.x)));
   instanced(scene, new THREE.DodecahedronGeometry(1, 0), stone, bank, (p, i) => ({
     x: p.x + Math.cos(p.x * 3) * (p.r * 1.3 + 0.5),
     z: p.z + Math.sin(p.x * 3) * (p.r * 1.3 + 0.5),
@@ -573,12 +584,10 @@ export function buildTerrain(scene, layout, theme, rng) {
  */
 function edgeWall(rng, spiky) {
   const pieces = [];
-  const n = Math.round((Math.PI * 2 * WORLD_RADIUS) / 1.45);
   let lump = rng() * 10;
-  for (let i = 0; i < n; i += 1) {
-    const a = (i / n) * Math.PI * 2;
+  for (let a = 0; a < Math.PI * 2; a += 1.45 / edgeAt(a)) {
     const r = 1.3 + rng() * 0.45;
-    const dist = WORLD_RADIUS + r * 0.72; // the rock face is where the hero stops
+    const dist = edgeAt(a) + r * 0.72; // the rock face is where the hero stops
     const far = (1 - Math.sin(a)) / 2; // 1 opposite the camera, 0 next to it
     lump += 0.35;
     const wobble = (Math.sin(lump) + Math.sin(lump * 2.7) * 0.5) * 0.6;

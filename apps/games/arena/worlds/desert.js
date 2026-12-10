@@ -2,7 +2,7 @@
 // cacti and an oasis. Scorpions (fast), mummies (slow and tough) and cobras
 // that spit from a distance; the Sand Pharaoh guards the gate to the peaks.
 
-import { THREE, edgeRing, ground, instanced, mat, mesh, glow, particles, patch, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid, textured } from './common.js';
+import { THREE, edgeRing, ground, instanced, mat, mesh, glow, particles, patch, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid, textured, useLayout } from './common.js';
 
 export const look = { stone: '#c9a87a', flame: '#ffcf6a' };
 
@@ -48,6 +48,7 @@ export const boss = {
 };
 
 export function build(scene, layout) {
+  useLayout(layout);
   const sun = setupScene(scene, { sky: '#f1d4a0', fogColor: '#efcf98', fog: [30, 64], hemi: ['#fff3d6', '#c8a46a', 1.5], sun: ['#fff0c8', 2.9], sunDir: [16, 18, 4] });
   const rng = seeded(21);
   const sand = new THREE.Color('#e3c48c');

@@ -2,7 +2,7 @@
 // spires and smoking vents, with embers rising. Ash hounds (fast), lava golems
 // (heavy) and fire imps that throw fire; the Magma Lord is the last boss.
 
-import { THREE, edgeRing, glow, ground, instanced, mat, mesh, particles, patch, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid, textured, glowPool } from './common.js';
+import { THREE, edgeRing, glow, ground, instanced, mat, mesh, particles, patch, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid, textured, glowPool, useLayout } from './common.js';
 
 export const look = { stone: '#4a4040', flame: '#ff7a2a', liquid: 'rgba(255, 106, 42, 0.85)' };
 
@@ -50,6 +50,7 @@ export const boss = {
 };
 
 export function build(scene, layout) {
+  useLayout(layout);
   const sun = setupScene(scene, { sky: '#4a1d14', fogColor: '#5a2416', fog: [20, 58], hemi: ['#ffc09a', '#3a2a2a', 1.9], sun: ['#ffd0a0', 2.4], sunDir: [8, 18, 14] });
   const rng = seeded(51);
   const basalt = new THREE.Color('#3d3636');

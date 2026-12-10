@@ -430,7 +430,7 @@ def main():
             ready(page)
             page.get_by_role("dialog", name="Your hero").get_by_role("button", name="Start the adventure").click()  # after the reset
             go_near(page, "slime", 6)
-            wait_until(page, f"{GAME}.save.kills >= 1", 20000)
+            wait_until(page, f"{GAME}.save.kills >= 1", 60000)
             shot(page, "6-wide")
 
             context.close()

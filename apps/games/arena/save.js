@@ -13,7 +13,7 @@ import { WORLD_IDS, isUnlocked } from './worlds/index.js';
 import { normalizeAppearance } from './appearance.js';
 
 export const SAVE_ID = 'arena-save';
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 export function newSave() {
   return {
@@ -82,7 +82,8 @@ export function normalizeSave(raw) {
   for (const id of WORLD_IDS) {
     const opened = data.chests?.[id];
     if (Array.isArray(opened)) s.chests[id] = [...new Set(opened.filter((c) => typeof c === 'string' && /^c\w{1,4}$/.test(c)))];
-    const map = data.maps?.[id];
+    // Maps from before version 4 were drawn for round worlds of another size: they start over.
+    const map = (data.version ?? 1) >= 4 ? data.maps?.[id] : null;
     if (typeof map === 'string' && /^[A-Za-z0-9+/=]{0,400}$/.test(map)) s.maps[id] = map;
   }
 

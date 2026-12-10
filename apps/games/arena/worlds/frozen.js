@@ -2,7 +2,7 @@
 // and ice cliffs around the edge, with snow falling. Ice wolves (fast), yetis
 // (heavy) and frost wisps that shoot ice; the Frost Titan guards the gate.
 
-import { THREE, edgeRing, glow, ground, instanced, mat, mesh, particles, patch, pines, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid, textured, glowPool } from './common.js';
+import { THREE, edgeRing, glow, ground, instanced, mat, mesh, particles, patch, pines, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid, textured, glowPool, useLayout } from './common.js';
 
 export const look = { stone: '#9fb3c8', flame: '#8fdcff' };
 
@@ -48,6 +48,7 @@ export const boss = {
 };
 
 export function build(scene, layout) {
+  useLayout(layout);
   const sun = setupScene(scene, { sky: '#b9cde2', fogColor: '#cad9ea', fog: [22, 54], hemi: ['#eef6ff', '#8ea4bc', 1.6], sun: ['#e6f2ff', 1.9], sunDir: [-10, 20, 10] });
   const rng = seeded(31);
   const snow = new THREE.Color('#eef3f8');

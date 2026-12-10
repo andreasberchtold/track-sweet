@@ -31,7 +31,7 @@ import { MAX_UPGRADE, isMelee, rollDrop, upgradeCost, weaponEffect } from '../ap
 import { ITEMS, MAX_CYCLE, RARITY_ORDER, SLOTS, bossLegendary, chestLoot, compareItem, gearBonus, inCycle, item, price, rollBossDrop, rollEnemyDrop, sellValue, shopStock } from '../apps/games/arena/gear.js';
 import { damagePerSecond, heroStats, upgradePreview } from '../apps/games/arena/stats.js';
 import { WORLDS, campAvoid, forestGates, isUnlocked, layoutFor, nextWorld, unlockedWorlds, worldZones } from '../apps/games/arena/worlds/index.js';
-import { ARENA_RADIUS, reachable, worldLayout } from '../apps/games/arena/layout.js';
+import { ARENA_RADIUS, edgeOf, reachable, worldLayout } from '../apps/games/arena/layout.js';
 import { MAP_CELLS, explore, isExplored, readExplored, writeExplored } from '../apps/games/arena/minimap.js';
 import { exportFile, newSave, normalizeSave } from '../apps/games/arena/save.js';
 
@@ -214,7 +214,8 @@ test('steering and helpers', () => {
   assert.deepEqual(keyDirection(new Set(['KeyA', 'KeyD'])), { x: 0, z: 0 });
   assert.deepEqual(stickDirection(3, 2), { x: 0, z: 0 });
   assert.deepEqual(stickDirection(0, -25), { x: 0, z: -0.5 });
-  assert.deepEqual(keepInWorld({ x: 100, z: 0 }, 1), { x: WORLD_RADIUS - 1, z: 0 });
+  assert.deepEqual(keepInWorld({ x: 100, z: 0 }, 1), { x: 63, z: 0 }); // a round world of 64 m unless told otherwise
+  assert.deepEqual(keepInWorld({ x: 0, z: 100 }, 1, (angle) => (Math.abs(angle - Math.PI / 2) < 0.01 ? 50 : 64)), { x: 0, z: 49 });
   const p = pushOut({ x: 0.5, z: 0 }, 0.5, [{ x: 0, z: 0, r: 1 }]);
   assert.ok(Math.abs(p.x - 1.5) < 1e-9);
   assert.equal(formatTime(65.4), '1:05');
@@ -285,11 +286,21 @@ test('world layout: cliffs, a river with a bridge, a landmark; the boss and ever
     for (const t of [l.boss, l.gate, ...l.chests]) assert.ok(reachable(l, t), `seed ${seed}: ${t.id ?? 'boss or gate'} cannot be reached`);
     // The plateau is closed but for its pass: the boss is only reached through it.
     const pass = l.passes[0];
-    assert.ok(!reachable({ walls: [...l.walls, { ...pass, r: 6 }] }, l.boss), `seed ${seed}: the plateau has another way in`);
+    assert.ok(!reachable({ edge: l.edge, walls: [...l.walls, { ...pass, r: 6 }] }, l.boss), `seed ${seed}: the plateau has another way in`);
     // Nothing blocks the clearing.
     assert.ok(l.walls.every((w) => Math.hypot(w.x, w.z) - w.r > SAFE_RADIUS + 2), `seed ${seed}: something in the clearing`);
   }
   assert.notDeepEqual(layoutFor('forest').boss, layoutFor('desert').boss);
+  // No world is round, and each has its own outline; everything stays inside it.
+  const shapes = WORLDS.map((w) => layoutFor(w.id).edge);
+  for (const [i, edge] of shapes.entries()) {
+    assert.ok(Math.max(...edge) - Math.min(...edge) > 12, `world ${i} is nearly round`);
+    assert.ok(Math.min(...edge) >= 40 && Math.max(...edge) <= WORLD_RADIUS);
+    const l = layoutFor(WORLDS[i].id);
+    const at = edgeOf(l);
+    for (const p of [l.boss, l.gate, ...l.chests, l.landmark]) assert.ok(Math.hypot(p.x, p.z) < at(Math.atan2(p.z, p.x)), `world ${i}: something outside`);
+  }
+  for (let i = 1; i < shapes.length; i += 1) assert.notDeepEqual(shapes[i], shapes[0]);
 });
 
 test('map: explored cells survive a save and load', () => {

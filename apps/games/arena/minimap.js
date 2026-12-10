@@ -79,8 +79,16 @@ export function createMap(canvas, size) {
     g.fillStyle = 'rgba(12, 10, 22, 0.82)';
     g.fill();
     g.clip();
-    // Explored ground.
-    g.fillStyle = 'rgba(255, 255, 255, 0.09)';
+    // The world's outline: explored ground is filled inside it only.
+    const outline = new Path2D();
+    v.layout.edge.forEach((r, i) => {
+      const a = (i / v.layout.edge.length) * Math.PI * 2;
+      outline[i ? 'lineTo' : 'moveTo'](px(Math.cos(a) * r), pz(Math.sin(a) * r));
+    });
+    outline.closePath();
+    g.save();
+    g.clip(outline);
+    g.fillStyle = 'rgba(255, 255, 255, 0.11)';
     g.beginPath(); // one path, filled once: no seams where cells overlap
     for (let i = 0; i < v.grid.length; i += 1) {
       if (!v.grid[i]) continue;
@@ -89,13 +97,11 @@ export function createMap(canvas, size) {
       g.rect(px(x) - 0.5, pz(z) - 0.5, CELL * k + 1, CELL * k + 1);
     }
     g.fill();
-    // The clearing and the edge of the world.
+    g.restore();
     g.strokeStyle = v.tint;
-    g.globalAlpha = 0.5;
-    g.lineWidth = 1;
-    g.beginPath();
-    g.arc(px(0), pz(0), WORLD_RADIUS * k, 0, Math.PI * 2);
-    g.stroke();
+    g.globalAlpha = 0.7;
+    g.lineWidth = 1.5;
+    g.stroke(outline);
     g.globalAlpha = 1;
     // Water first, then cliffs, rocks and the landmark on top.
     const FILL = { water: v.liquid ?? 'rgba(90, 170, 230, 0.75)', cliff: 'rgba(214, 206, 238, 0.85)', rock: 'rgba(170, 164, 190, 0.85)', landmark: v.tint };

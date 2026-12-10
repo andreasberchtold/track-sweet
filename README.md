@@ -309,7 +309,9 @@ Worlds. Five worlds, each with its own look, light, enemies and boss:
 | Volcanic Wastes | 37 to 45 | ash hounds, lava golems, fire imps (shoot) | The Magma Lord |
 
 Every world has a safe clearing in the middle and three rings of camps
-that get harder outwards, and ends in a wall of its own rock (tall on the
+that get harder outwards. No world is round: each has its own outline (the
+forest gently uneven, the desert long, the frozen peaks three-cornered,
+the swamp ragged, the volcano an egg), and ends in a wall of its own rock (tall on the
 far side, low on the side towards the camera, so it never hides the
 hero). The ground is broken up by cliff ridges you walk
 around, big rocks, a river (a dry canyon in the desert, lava in the
@@ -427,7 +429,10 @@ targets), `stats.js` (the hero's numbers from level, gear and staff),
 `weapons.js`, `gear.js` (the item catalog, drops, prices, New Game+
 items), `save.js`, `layout.js` (each world's cliffs, river, rocks,
 landmark, chests and boss plateau, seeded and checked to be reachable),
-`worlds/index.js` (the list of worlds and where gates are). The boss fights
+`worlds/index.js` (the list of worlds and where gates are). A world's
+outline is a list of distances from the middle all the way round
+(`layout.edge`); the hero, enemies, camps, decorations, the ground and the
+edge wall all follow it. The boss fights
 are in `bossfight.js` (moves, phases, warnings, the sealed ring). 3D:
 `herofigure.js` (the hero: the person from `appearance.js` and the gear's
 looks, merged into a few meshes), `models.js` (hats, weapons, effects,

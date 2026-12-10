@@ -44,7 +44,7 @@ import { WEAPONS, rollDrop, upgradeCost } from './weapons.js';
 import { MAX_CYCLE, RARITIES, chestLoot, rollBossDrop, rollEnemyDrop, sellValue, item as getItem } from './gear.js';
 import { SAVE_ID, exportFile, newSave, normalizeSave } from './save.js';
 import { HOME_GATE, MERCHANT, WORLDS, campAvoid, forestGates, isUnlocked, layoutFor, nextWorld, worldInfo, worldZones } from './worlds/index.js';
-import { ARENA_RADIUS } from './layout.js';
+import { ARENA_RADIUS, edgeOf } from './layout.js';
 import { createBossFight } from './bossfight.js';
 import { MAP_CELLS, createMap, explore, readExplored, writeExplored } from './minimap.js';
 import { bossArena, merchantStall, portalGate } from './worlds/common.js';
@@ -253,13 +253,13 @@ export function mount({ root, store, leave }) {
       scene.add(heroLight);
     }
     scene.add(player.group);
-    world = { id, info, module, layout, chests, scene, sun: built.sun, obstacles, update: built.update, gates, merchant, heroLight, fog: { near: scene.fog.near, far: scene.fog.far } };
+    world = { id, info, module, layout, edge: edgeOf(layout), chests, scene, sun: built.sun, obstacles, update: built.update, gates, merchant, heroLight, fog: { near: scene.fog.near, far: scene.fog.far } };
     explored = readExplored(save.maps[id]);
 
     // Enemies of this world, in their camps, and its boss.
     const zones = worldZones(id, module.zoneKinds, SAFE_RADIUS);
     const lift = levelLift();
-    enemies = campLayout(zones, module.kinds, obstacles, campAvoid(layout), 11 + WORLDS.findIndex((w) => w.id === id) * 7).map((spot) => createEnemy({ ...spot, level: spot.level + lift }, module.kinds[spot.kind]));
+    enemies = campLayout(zones, module.kinds, obstacles, campAvoid(layout), 11 + WORLDS.findIndex((w) => w.id === id) * 7, edgeOf(layout)).map((spot) => createEnemy({ ...spot, level: spot.level + lift }, module.kinds[spot.kind]));
     boss = createEnemy({ id: 'boss', camp: 'boss', kind: module.boss.id, level: info.bossLevel + lift, x: layout.boss.x, z: layout.boss.z }, module.boss, true);
     enemies.push(boss);
     fight = createBossFight({
@@ -286,7 +286,7 @@ export function mount({ root, store, leave }) {
     save.world = id;
     if (arrival) save.player = { ...arrival };
     pushOut(save.player, PLAYER_RADIUS, obstacles);
-    keepInWorld(save.player, PLAYER_RADIUS);
+    keepInWorld(save.player, PLAYER_RADIUS, edgeOf(layout));
     player.group.position.set(save.player.x, 0, save.player.z);
     zoom = baseZoom;
     camera.position.set(save.player.x, 0, save.player.z).addScaledVector(CAMERA_OFFSET, zoom);
@@ -440,7 +440,7 @@ export function mount({ root, store, leave }) {
       me.x += dir.x * speed * dt;
       me.z += dir.z * speed * dt;
       pushOut(me, PLAYER_RADIUS, world.obstacles);
-      keepInWorld(me, PLAYER_RADIUS);
+      keepInWorld(me, PLAYER_RADIUS, world.edge);
       me.facing = turnTowards(me.facing, Math.atan2(dir.x, dir.z), dt * 12);
       walk += dt * 10 * Math.hypot(dir.x, dir.z);
       changed = true;
@@ -608,7 +608,7 @@ export function mount({ root, store, leave }) {
         e.x += ((e.x - me.x) / d) * stats.knockback;
         e.z += ((e.z - me.z) / d) * stats.knockback;
         pushOut(e, e.radius, world.obstacles);
-        keepInWorld(e, e.radius);
+        keepInWorld(e, e.radius, world.edge);
       }
     }
   }
@@ -964,7 +964,7 @@ export function mount({ root, store, leave }) {
       }
     }
     pushOut(e, e.radius, world.obstacles);
-    keepInWorld(e, e.radius);
+    keepInWorld(e, e.radius, world.edge);
     if ((e.boss || e.summoned) && fight.active) fight.confine(e, e.boss ? e.radius * 0.6 : e.radius);
     e.bob += dt * 8;
   }
@@ -1462,7 +1462,7 @@ export function mount({ root, store, leave }) {
         canvas,
       ),
     );
-    createMap(canvas, size)(mapView(false, 66));
+    createMap(canvas, size)(mapView(false, 72));
   }
 
   // ---- respawn countdown per camp -------------------------------------------

@@ -3,7 +3,7 @@
 // Skeletons, bog lurkers (heavy) and ghosts that throw cold fire; the Bog
 // Lich guards the gate to the volcano.
 
-import { THREE, edgeRing, glow, ground, instanced, mat, mesh, particles, patch, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid, textured, glowPool } from './common.js';
+import { THREE, edgeRing, glow, ground, instanced, mat, mesh, particles, patch, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid, textured, glowPool, useLayout } from './common.js';
 
 export const look = { stone: '#5f6a66', flame: '#7dffb0', liquid: 'rgba(70, 120, 95, 0.85)' };
 
@@ -49,6 +49,7 @@ export const boss = {
 };
 
 export function build(scene, layout) {
+  useLayout(layout);
   const sun = setupScene(scene, { sky: '#1c2230', fogColor: '#253530', fog: [12, 42], hemi: ['#7a8cb0', '#1e2a1e', 1.05], sun: ['#a8c0ff', 1.05], sunDir: [-14, 20, -6] });
   const rng = seeded(41);
   const mud = new THREE.Color('#3a3a2a');

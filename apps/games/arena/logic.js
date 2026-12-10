@@ -4,7 +4,20 @@
 // Times are in seconds. The world is a circle: a safe clearing in the middle,
 // then rings of camps that get harder further out.
 
-export const WORLD_RADIUS = 64; // the playable circle
+export const WORLD_RADIUS = 72; // no world reaches further; each has its own outline (an edge, see layout.js)
+
+/** An edge as a function of the angle: a circle, or a shape from radii sampled all the way round. */
+export const circleEdge = (r) => () => r;
+export function edgeFrom(samples) {
+  const n = samples.length;
+  return (angle) => {
+    const t = ((((angle / (Math.PI * 2)) % 1) + 1) % 1) * n;
+    const i = Math.floor(t);
+    const f = t - i;
+    return samples[i % n] + (samples[(i + 1) % n] - samples[i % n]) * f;
+  };
+}
+const DEFAULT_EDGE = circleEdge(64);
 export const SAFE_RADIUS = 10; // no enemies in the clearing
 export const PLAYER_RADIUS = 0.45;
 export const RESPAWN_TIME = 45;
@@ -124,9 +137,10 @@ export function difficulty(enemyLevel, playerLevel) {
  * Where the enemies live: groups of 2 to 4 around camp spots, the same every
  * time (seeded). zones: [{ from, to, camps, levels: [lo, hi], kinds: [ids] }];
  * kinds: { id: kind } (for the radius); avoid: [{ x, z, r }] places to keep
- * free (the boss, gates). Returns [{ id, kind, level, x, z, camp }].
+ * free (the boss, gates); edge: the world's outline. Returns [{ id, kind,
+ * level, x, z, camp }].
  */
-export function campLayout(zones, kinds, obstacles = [], avoid = [], seed = 11) {
+export function campLayout(zones, kinds, obstacles = [], avoid = [], seed = 11, edge = DEFAULT_EDGE) {
   const rng = seeded(seed);
   const spots = [];
   const out = [];
@@ -137,7 +151,7 @@ export function campLayout(zones, kinds, obstacles = [], avoid = [], seed = 11) 
         const angle = rng() * Math.PI * 2;
         const r = zone.from + 1.5 + rng() * (zone.to - zone.from - 3);
         const p = { x: Math.cos(angle) * r, z: Math.sin(angle) * r };
-        if (spots.every((s) => distance(s, p) > 8) && avoid.every((a) => distance(a, p) > a.r)) center = p;
+        if (r < edge(angle) - 4 && spots.every((s) => distance(s, p) > 8) && avoid.every((a) => distance(a, p) > a.r)) center = p;
       }
       if (!center) continue;
       spots.push(center);
@@ -150,7 +164,7 @@ export function campLayout(zones, kinds, obstacles = [], avoid = [], seed = 11) 
         const a = (m / size) * Math.PI * 2 + rng();
         const p = { x: center.x + Math.cos(a) * 1.8, z: center.z + Math.sin(a) * 1.8 };
         pushOut(p, radius, obstacles);
-        keepInWorld(p, radius);
+        keepInWorld(p, radius, edge);
         out.push({ id: `${zi}-${c}-${m}`, kind, level, x: p.x, z: p.z, camp: `${zi}-${c}` });
       }
     }
@@ -197,10 +211,10 @@ export function chainTargets(first, enemies, jumps, range) {
   return chain;
 }
 
-/** Keep a position inside the world circle. */
-export function keepInWorld(p, radius = 0) {
-  const limit = WORLD_RADIUS - radius;
+/** Keep a position inside the world (its edge: a function of the angle). */
+export function keepInWorld(p, radius = 0, edge = DEFAULT_EDGE) {
   const d = Math.hypot(p.x, p.z);
+  const limit = edge(Math.atan2(p.z, p.x)) - radius;
   if (d > limit) {
     p.x *= limit / d;
     p.z *= limit / d;

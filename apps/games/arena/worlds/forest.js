@@ -3,7 +3,7 @@
 // middle, boars further out, golems at the edge; Thornback, a giant boar,
 // guards the gate to the desert.
 
-import { THREE, edgeRing, ground, instanced, mat, mesh, patch, pines, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid, glow, textured, particles, sway } from './common.js';
+import { THREE, edgeRing, ground, instanced, mat, mesh, patch, pines, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid, glow, textured, particles, sway, useLayout } from './common.js';
 
 export const look = { stone: '#8d8a96', flame: '#ffb347', particles: null };
 
@@ -34,6 +34,7 @@ export const boss = {
 };
 
 export function build(scene, layout) {
+  useLayout(layout);
   const sun = setupScene(scene, { sky: '#a9cbe0', fog: [28, 60], hemi: ['#dceeff', '#4d5b33', 1.6], sun: ['#fff1d6', 2.4] });
   const rng = seeded(7);
   const grass = new THREE.Color('#6f9a4c');
