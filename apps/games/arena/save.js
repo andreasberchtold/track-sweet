@@ -30,7 +30,7 @@ export function newSave() {
     equipped: 'spark', // the staff in hand
     gear: {}, // slot -> item id
     items: [], // every item owned
-    looks: {}, // slot -> item id whose look is shown instead, or "none" (hat only)
+    looks: {}, // slot -> item id whose look is shown instead, or "none" (hat and amulet)
     bosses: {}, // world -> times defeated
     misses: {}, // staff drop rolls without luck
     bossMisses: {}, // world -> boss kills without the legendary
@@ -68,7 +68,7 @@ export function normalizeSave(raw) {
     const id = data.gear?.[slot];
     if (getItem(id)?.slot === slot && s.items.includes(id)) s.gear[slot] = id;
     const look = data.looks?.[slot];
-    if ((look === 'none' && slot === 'hat') || (getItem(look)?.slot === slot && s.items.includes(look))) s.looks[slot] = look;
+    if ((look === 'none' && (slot === 'hat' || slot === 'amulet')) || (getItem(look)?.slot === slot && s.items.includes(look))) s.looks[slot] = look;
   }
   for (const id of WORLD_IDS) {
     const n = Math.round(num(data.bosses?.[id], 0, 0, 1e6));

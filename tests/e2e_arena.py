@@ -138,6 +138,14 @@ def main():
             expect(page.locator(".ar-minimap")).to_be_hidden()
             settings.get_by_role("switch", name="Map in the corner").click()
             expect(page.locator(".ar-minimap")).to_be_visible()
+            # The hero is changed again from the settings.
+            settings.get_by_role("button", name="Change your hero").click()
+            creator = page.get_by_role("dialog", name="Your hero")
+            creator.get_by_role("button", name="Bun").click()
+            creator.get_by_role("button", name="Done").click()
+            assert page.evaluate(f"{GAME}.save.appearance.hair") == "bun"
+            page.get_by_role("button", name="Settings").click()
+            settings = page.get_by_role("dialog", name="Settings")
             page.keyboard.press("Escape")
             expect(settings).to_have_count(0)
             page.get_by_role("button", name="Hero").click()
@@ -153,10 +161,13 @@ def main():
             # Only the options scroll: the figure stays in view, and choosing keeps the place.
             options = hero.locator(".ar-looks__scroll")
             expect(options.locator(".ar-preview")).to_have_count(0)
-            options.evaluate("(e) => (e.scrollTop = 200)")
+            expect(hero.get_by_role("button", name="Full beard")).to_have_count(0)  # the hero itself is changed in the settings
+            options.evaluate("(e) => (e.scrollTop = 120)")
+            scrolled = options.evaluate("(e) => e.scrollTop")
             top = hero.locator(".ar-preview").bounding_box()["y"]
-            hero.get_by_role("button", name="Goatee").click()
-            assert hero.locator(".ar-looks__scroll").evaluate("(e) => e.scrollTop") == 200
+            hero.locator(".ar-looks__slot", has_text="Amulet").get_by_role("button", name="No amulet").evaluate("(b) => b.click()")  # a tap where the list is
+            assert page.evaluate(f"{GAME}.save.looks.amulet") == "none"
+            assert hero.locator(".ar-looks__scroll").evaluate("(e) => e.scrollTop") == scrolled
             assert hero.locator(".ar-preview").bounding_box()["y"] == top
             assert hero.bounding_box()["height"] == height, "the Hero screen changed its height"
             hero.get_by_role("tab", name="Stats").click()

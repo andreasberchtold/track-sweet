@@ -292,8 +292,8 @@ appending keeps the earlier days unchanged.
 
 **Arena** (3D action RPG). Full screen, with its own "‹ Games" button.
 A new game starts with choosing your hero: male or female, skin, hair and
-hair colour, eyes, beard, human or elf ears, glasses (changed any time
-under Hero → Looks).
+hair colour, eyes, beard, human or elf ears, glasses (changed later under
+Settings → Change your hero).
 The mage attacks the nearest enemy in range by itself; you steer with WASD
 or the arrow keys (physical keys, so the same on QWERTZ), or drag anywhere
 for a joystick under your finger.
@@ -374,8 +374,9 @@ the mage looks. Weapons are upgraded here with gold, up to +10: the card
 shows exactly what the next step gives in numbers (damage per hit, attacks
 per second, damage per second, and on some steps one more target, a bigger
 splash or one more lightning jump, marked "New"), and an upgrade gets a
-flash, sparks, a chime and the new numbers counting up. "Looks" changes the hero's appearance and lets any item you
-own lend its look to a slot (the same as at the merchant). "Stats" shows the
+flash, sparks, a chime and the new numbers counting up. "Looks" lets any item you own lend its look to a slot, or show
+no hat or no amulet (the same as at the merchant); the 3D figure stays in
+view while the options scroll. "Stats" shows the
 hero's numbers with the weapon in hand, bonuses from equipment and
 progress.
 
@@ -403,8 +404,9 @@ round), and under "Looks" lets any item you own lend its look to a slot (or
 no hat at all), whatever you wear for the stats, with a 3D figure of the
 hero to turn by dragging.
 
-Settings (⚙, or Esc). Sound effects, the map, full screen, savegames
-(export, load, reset), New Game+ once it is open, and leaving. At zero
+Settings (⚙, or Esc). Sound effects, the map, full screen, changing your
+hero, savegames (export, load, reset), New Game+ once it is open, and
+leaving. At zero
 health you wake up in the clearing of the world you are in; nothing is lost.
 
 Saving: position, world and progress are saved when leaving the game, when

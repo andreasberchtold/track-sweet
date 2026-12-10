@@ -1143,8 +1143,12 @@ export function mount({ root, store, leave }) {
     persist();
   }
 
-  /** Choosing the hero, the first time a game starts (and once for saves from before heroes could be chosen). */
-  function chooseHero() {
+  /**
+   * Choosing the hero: the first time a game starts (and once for saves from
+   * before heroes could be chosen), or again from the settings.
+   */
+  function chooseHero(again = false) {
+    if (again) closePanel();
     if (panel || !openPanel('hero-new')) return;
     save.appearance ??= { ...DEFAULT_APPEARANCE };
     const figure = heroFigure(save, () => currentLook());
@@ -1156,9 +1160,9 @@ export function mount({ root, store, leave }) {
         h(
           'div',
           { class: 'ar-panel ar-panel--wide ar-creator', role: 'dialog', 'aria-label': 'Your hero' },
-          panelHead({ title: 'Your hero', meta: 'Choose how your hero looks. You can change it any time under Hero → Looks.', onClose: closePanel }),
+          panelHead({ title: 'Your hero', meta: again ? 'Change how your hero looks.' : 'Choose how your hero looks. You can change it later in the settings.', onClose: closePanel }),
           h('div', { class: 'ar-panel__body ar-panel__body--split' }, splitLooks(figure.element(), appearanceChooser(save, { setAppearance, redraw: draw }))),
-          h('button', { class: 'ar-btn ar-btn--primary', type: 'button', onclick: closePanel }, 'Start the adventure'),
+          h('button', { class: 'ar-btn ar-btn--primary', type: 'button', onclick: closePanel }, again ? 'Done' : 'Start the adventure'),
         ),
       );
       restore();
@@ -1192,7 +1196,6 @@ export function mount({ root, store, leave }) {
         },
         equipStaff,
         setLook,
-        setAppearance,
         look: () => currentLook(),
         upgrade(staff) {
           const cost = save.weapons[staff] === undefined ? null : upgradeCost(save.weapons[staff]);
@@ -1234,7 +1237,6 @@ export function mount({ root, store, leave }) {
           return true;
         },
         setLook,
-        setAppearance,
         equip(slot, id) {
           save.gear[slot] = id;
           refreshStats();
@@ -1256,6 +1258,7 @@ export function mount({ root, store, leave }) {
       actions: {
         close: closePanel,
         newGamePlus: () => startNewGamePlus(),
+        editHero: () => chooseHero(true),
         setSound(on) {
           store.setSetting('arenaSound', on);
           setSound(on);

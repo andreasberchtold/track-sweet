@@ -11,6 +11,7 @@ import { panelHead } from './ui.js';
  * newGamePlus: null or { round } when the last boss has been beaten this round }
  */
 export function renderSettings(container, { message, settings, fullscreen, newGamePlus, actions }) {
+  // actions.editHero(): choose the hero's body, skin, hair, ... again.
   let resetArmed = false;
   const resetButton = h(
     'button',
@@ -66,6 +67,9 @@ export function renderSettings(container, { message, settings, fullscreen, newGa
             h('p', { class: 'ar-panel__note' }, `All five worlds again with enemies ${45 * newGamePlus.round} levels stronger and stronger gear. You keep your level, gold, weapons and equipment; bosses and chests come back.`),
             h('button', { class: 'ar-btn ar-btn--primary', type: 'button', onclick: actions.newGamePlus }, `Start New Game+ ${newGamePlus.round}`),
           ),
+        h('h3', { class: 'ar-panel__sub' }, 'Your hero'),
+        h('p', { class: 'ar-panel__note' }, 'Body, skin, hair, eyes, beard, ears and glasses, as chosen at the start.'),
+        h('button', { class: 'ar-btn', type: 'button', onclick: actions.editHero }, 'Change your hero'),
         h('h3', { class: 'ar-panel__sub' }, 'Savegames'),
         h('p', { class: 'ar-panel__note' }, 'Progress is saved on its own. A savegame file holds everything; load one to jump to that point, for example to try a later world.'),
         h(

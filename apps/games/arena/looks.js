@@ -59,7 +59,7 @@ export function looksChooser(save, { setLook, redraw }) {
         'div',
         { class: 'ar-looks__options' },
         option(null, 'As equipped', slotIcon(slot, lookColour(worn) ?? '#6a6480', worn?.look.trim, 26)),
-        slot === 'hat' && option('none', 'No hat', slotIcon('empty', undefined, undefined, 26)),
+        (slot === 'hat' || slot === 'amulet') && option('none', slot === 'hat' ? 'No hat' : 'No amulet', slotIcon('empty', undefined, undefined, 26)),
         owned.map((id) => option(id, getItem(id).name, slotIcon(slot, lookColour(getItem(id)), getItem(id).look.trim, 26))),
       ),
       owned.length ? null : h('p', { class: 'ar-panel__note' }, `Find or buy ${SLOT_NAMES[slot].toLowerCase()}s to unlock their looks.`),
