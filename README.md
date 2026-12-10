@@ -295,12 +295,14 @@ appending keeps the earlier days unchanged.
 Expert; every puzzle is new, has exactly one solution, and is checked for
 the steps it needs (easy and medium only ever need one obvious step at a
 time, hard needs pairs or pointing at least once, expert more). Tap a
-square, then a number on the pad below the board (each number shows how
-many are still to place and greys out when all nine are in). A wrong
+square, then a number on the three-by-three pad below the board. A wrong
 number turns red and counts as a mistake. "Notes" switches the pad to
 small pencil marks; placing a number clears it from the notes around it.
 "Undo", "Erase" and "Hint" (fills the chosen square, or the easiest one)
-are next to it. The clock stops when you tap it (the board is hidden),
+are next to the pad. Number help (on by default; menu → Sudoku) shows on
+each key how many of that number are still to place, greys a number out
+once all nine are in, and lights up the same number on the board when you
+choose a square; switched off, the pad and board stay plain. The clock stops when you tap it (the board is hidden),
 when you switch away, and while a panel is open. On a PC: arrow keys,
 1 to 9, Backspace, N for notes, Space to pause, Ctrl+Z. Everything fits on
 the screen without scrolling, on a phone held either way and on a PC.

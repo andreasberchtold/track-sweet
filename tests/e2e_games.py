@@ -296,6 +296,24 @@ def main():
             expect(cells.nth(empties[2])).to_have_text(sol[empties[2]])
             page.keyboard.press("ArrowRight")
             expect(page.locator(".sd-cell.is-selected")).to_have_count(1)
+            # Number help (on by default): counts on the pad, the same number lit up on the board.
+            given = next(i for i, c in enumerate(game["puzzle"]) if c != "0")
+            cells.nth(given).click()
+            expect(page.locator(".sd-cell.is-same").first).to_be_visible()
+            expect(pad.locator(".sd-key__left").first).to_be_visible()
+            # Switched off in the menu: a plain pad and board; the puzzle carries on.
+            page.get_by_role("button", name="Menu").click()
+            page.get_by_role("group", name="Number help").get_by_role("button", name="Off").click()
+            expect(page.locator(".sd-cell").nth(empties[2])).to_have_text(sol[empties[2]])
+            expect(page.locator(".sd-paused")).to_be_hidden()
+            expect(pad.locator(".sd-key__left")).to_have_count(0)
+            cells.nth(given).click()
+            expect(page.locator(".sd-cell.is-same")).to_have_count(0)
+            shot(page, "8-sudoku-plain")
+            page.get_by_role("button", name="Menu").click()
+            page.get_by_role("group", name="Number help").get_by_role("button", name="Number help on").click()
+            expect(pad.locator(".sd-key__left").first).to_be_visible()
+            page.evaluate("document.querySelectorAll('.pa-notice').forEach((n) => n.remove())")
             # Small phone and a phone on its side: everything fits without scrolling.
             for w, hgt in [(360, 640), (800, 360)]:
                 page.set_viewport_size({"width": w, "height": hgt})

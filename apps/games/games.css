@@ -2366,11 +2366,13 @@ body[data-game='sudoku'] .gm-game {
 }
 
 .sd-play {
-  --keys: clamp(50px, calc(100cqh - 100cqw - 150px), 72px);
-  --board: min(100cqw, calc(100cqh - 44px - 58px - var(--keys) - 30px), 560px);
+  /* Three rows of number keys; the board gets what is left. */
+  --keys: clamp(42px, calc((100cqh - 100cqw - 84px) / 3), 64px);
+  --controls: calc(3 * var(--keys) + 12px);
+  --board: min(100cqw, calc(100cqh - 44px - var(--controls) - 20px), 560px);
   height: 100%;
   display: grid;
-  grid-template-rows: 44px auto 58px var(--keys);
+  grid-template-rows: 44px auto var(--controls);
   align-content: center;
   justify-items: center;
   gap: 10px;
@@ -2611,10 +2613,20 @@ body[data-game='sudoku'] .gm-game {
 
 /* ---- tools and numbers ---- */
 
-.sd-tools {
+/* The tools (two by two) beside the numbers (three by three), numbers on
+   the right where the thumb is. */
+.sd-controls {
   width: var(--board);
+  height: var(--controls);
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 12px;
+}
+
+.sd-tools {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  grid-template-rows: repeat(2, 1fr);
   gap: 6px;
 }
 
@@ -2622,7 +2634,7 @@ body[data-game='sudoku'] .gm-game {
   display: grid;
   justify-items: center;
   align-content: center;
-  gap: 3px;
+  gap: 4px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-m);
@@ -2644,18 +2656,17 @@ body[data-game='sudoku'] .gm-game {
 }
 
 .sd-pad {
-  width: var(--board);
   display: grid;
-  grid-template-columns: repeat(9, 1fr);
-  gap: 5px;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 6px;
 }
 
 .sd-key {
+  position: relative;
   display: grid;
-  grid-template-rows: 1fr auto;
-  justify-items: center;
-  align-items: center;
-  padding: 6px 0 5px;
+  place-items: center;
+  padding: 0;
   border: 0;
   border-radius: 10px;
   background: var(--sd-key);
@@ -2671,16 +2682,19 @@ body[data-game='sudoku'] .gm-game {
 }
 
 .sd-key__n {
-  font: 700 clamp(1.3rem, calc(var(--keys) * 0.48), 2rem) / 1 var(--font-display);
+  font: 700 clamp(1.3rem, calc(var(--keys) * 0.56), 2.1rem) / 1 var(--font-display);
 }
 
 .sd-key.is-notes .sd-key__n {
-  font-size: clamp(1rem, calc(var(--keys) * 0.34), 1.4rem);
+  font-size: clamp(1rem, calc(var(--keys) * 0.38), 1.4rem);
   color: var(--ink-2);
 }
 
+/* How many are still to place (Number help). */
 .sd-key__left {
-  min-height: 0.75rem;
+  position: absolute;
+  top: 5px;
+  right: 7px;
   font: 600 0.68rem/1 var(--font-body);
   color: var(--ink-2);
 }
@@ -2701,7 +2715,7 @@ body[data-game='sudoku'] .gm-game {
     --board: min(calc(100cqh - 4px), 60cqw);
     --keys: 40px;
     grid-template-columns: var(--board) minmax(0, 1fr);
-    grid-template-rows: 44px 1fr 52px;
+    grid-template-rows: 44px 1fr;
     align-content: stretch;
     column-gap: 16px;
   }
@@ -2713,28 +2727,15 @@ body[data-game='sudoku'] .gm-game {
   }
 
   .sd-info,
-  .sd-tools,
-  .sd-pad {
+  .sd-controls {
     grid-column: 2;
-    width: min(100%, 360px);
+    width: min(100%, 380px);
   }
 
-  .sd-pad {
-    grid-row: 2;
-    grid-template-columns: repeat(3, 1fr);
+  .sd-controls {
+    height: auto;
     min-height: 0;
-  }
-
-  .sd-key {
-    grid-template-rows: none;
-    grid-auto-flow: column;
-    justify-content: center;
-    gap: 8px;
-    padding: 0;
-  }
-
-  .sd-tools {
-    grid-row: 3;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   }
 }
 

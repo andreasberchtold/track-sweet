@@ -47,6 +47,7 @@ const gameOf = (store) => {
   const g = store.get('plays', GAME_ID);
   return g && !g.done && /^[0-9]{81}$/.test(g.puzzle ?? '') && /^[1-9]{81}$/.test(g.solution ?? '') ? g : null;
 };
+let leftAt = 0; // when the game screen was last closed in this visit
 const statsOf = (store) => normalizeStats(store.get('plays', STATS_ID));
 
 export function summary({ store, today }) {
@@ -69,6 +70,8 @@ export function mount({ root, store, shell, today }) {
   let saveTimer = 0;
   let solvedAt = null; // the moment the last cell went in: no more input
   let shownInfo = ''; // what the info row shows, so it is only redrawn when it changes
+  /** Number help (a setting): how many of each number are left, and the same number lit up on the board. */
+  const help = () => store.setting('sudokuHelp', true) !== false;
 
   const info = h('div', { class: 'sd-info' });
   const board = h('div', { class: 'sd-board', role: 'grid', 'aria-label': 'Sudoku board' });
@@ -90,7 +93,7 @@ export function mount({ root, store, shell, today }) {
   const lines = [4, 8].flatMap((n) => [h('span', { class: 'sd-line sd-line--v', style: { gridColumn: String(n) } }), h('span', { class: 'sd-line sd-line--h', style: { gridRow: String(n) } })]);
   mountNodes(board, cells, lines);
   const pauseCover = h('button', { class: 'sd-paused', type: 'button', onclick: () => resume() }, h('span', null, 'Paused'), h('span', { class: 'sd-paused__hint' }, 'Tap to continue'));
-  const play = h('div', { class: 'sd-play' }, info, h('div', { class: 'sd-boardwrap' }, board, pauseCover), tools, pad);
+  const play = h('div', { class: 'sd-play' }, info, h('div', { class: 'sd-boardwrap' }, board, pauseCover), h('div', { class: 'sd-controls' }, tools, pad));
   const home = h('div', { class: 'sd-home' });
   const screen = h('div', { class: 'sd' }, play, home, live);
   mountNodes(root, screen);
@@ -108,7 +111,9 @@ export function mount({ root, store, shell, today }) {
       seconds: Number(saved.seconds) || 0,
       startedAt: saved.startedAt,
     };
-    paused = true; // coming back to a puzzle: the clock waits for the first tap
+    // Coming back to a puzzle later: the clock waits for the first tap (not when the
+    // screen was just redrawn, for example after a setting changed).
+    paused = !(leftAt && performance.now() - leftAt < 20000);
     showPlay();
   } else showHome();
 
@@ -244,7 +249,7 @@ export function mount({ root, store, shell, today }) {
 
   function drawBoard() {
     const bad = conflicts(game.values);
-    const focus = selected >= 0 ? game.values[selected] : 0;
+    const focus = selected >= 0 && help() ? game.values[selected] : 0;
     const left = remaining(game.values, game.solution);
     for (let i = 0; i < 81; i += 1) {
       const v = game.values[i];
@@ -293,6 +298,7 @@ export function mount({ root, store, shell, today }) {
 
   function drawPad() {
     const left = remaining(game.values, game.solution);
+    if (!help()) left.fill(-1); // plain pad: no counts, nothing greyed out
     mountNodes(
       pad,
       [1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) =>
@@ -302,11 +308,11 @@ export function mount({ root, store, shell, today }) {
             class: `sd-key${left[d] === 0 ? ' is-done' : ''}${noteMode ? ' is-notes' : ''}`,
             type: 'button',
             disabled: left[d] === 0 || paused,
-            'aria-label': left[d] === 0 ? `${d}, all placed` : `${d}, ${left[d]} left`,
+            'aria-label': left[d] === 0 ? `${d}, all placed` : help() ? `${d}, ${left[d]} left` : String(d),
             onclick: () => enter(d),
           },
           h('span', { class: 'sd-key__n' }, String(d)),
-          h('span', { class: 'sd-key__left', 'aria-hidden': 'true' }, left[d] ? String(left[d]) : ''),
+          help() && left[d] > 0 && h('span', { class: 'sd-key__left', 'aria-hidden': 'true' }, String(left[d])),
         ),
       ),
     );
@@ -332,7 +338,7 @@ export function mount({ root, store, shell, today }) {
     if (selected < 0 || game.givens[selected]) {
       // No empty cell chosen: show where this number already is.
       live.textContent = 'Choose an empty square first';
-      flashSame(d);
+      if (help()) flashSame(d);
       return;
     }
     const i = selected;
@@ -597,6 +603,7 @@ export function mount({ root, store, shell, today }) {
 
   return () => {
     alive = false;
+    leftAt = performance.now();
     if (game && !solvedAt) save();
     cancelAnimationFrame(raf);
     clearInterval(autosave);

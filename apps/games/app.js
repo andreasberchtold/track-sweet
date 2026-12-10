@@ -151,6 +151,7 @@ function mountApp({ root, store, shell }) {
 function settings({ store, shell, close }) {
   const layout = store.setting('keyboard', 'qwertz');
   const contrast = store.setting('contrast', false);
+  const help = store.setting('sudokuHelp', true) !== false;
   const pick = (name, value, current, label) =>
     h(
       'button',
@@ -180,5 +181,8 @@ function settings({ store, shell, close }) {
       pick('contrast', true, contrast, 'Orange and blue'),
     ),
     h('p', { class: 'pa-muted' }, 'Orange and blue are easier to tell apart with colour blindness.'),
+    h('h3', null, 'Sudoku'),
+    h('div', { class: 'pa-seg', role: 'group', 'aria-label': 'Number help' }, pick('sudokuHelp', true, help, 'Number help on'), pick('sudokuHelp', false, help, 'Off')),
+    h('p', { class: 'pa-muted' }, 'Shows how many of each number are left on the number pad, and lights up the same number on the board when you choose a square.'),
   );
 }
