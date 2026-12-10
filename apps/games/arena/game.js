@@ -34,7 +34,6 @@ import {
   keepInWorld,
   nearestN,
   nextRage,
-  playerStats,
   pushOut,
   within,
   xpReward,
@@ -53,12 +52,13 @@ import { resetMoving, tick as tickTextures } from './worlds/textures.js';
 import { hero } from './herofigure.js';
 import { DEFAULT_APPEARANCE } from './appearance.js';
 import { appearanceChooser, heroFigure, keepScroll, splitLooks } from './looks.js';
-import { DEFAULT_LOOK, bolt, campTimer, chestModel, enemyShot, healthBar, levelLabel, lightning, lootDrop, slashArc, splashRing } from './models.js';
+import { DEFAULT_LOOK, bolt, campTimer, chestModel, enemyShot, healthBar, levelLabel, mergeMeshes, disposeObject as dispose, lightning, lootDrop, slashArc, splashRing } from './models.js';
 import { createInput } from './input.js';
 import { setSound, sfx } from './sfx.js';
 import { renderHeroSheet } from './herosheet.js';
 import { renderShop } from './shop.js';
 import { renderSettings } from './settings.js';
+import { createHud } from './hud.js';
 import { panelHead } from './ui.js';
 import { summary } from './summary.js';
 
@@ -76,59 +76,12 @@ const MAGNET_RADIUS = 4;
 export function mount({ root, store, leave }) {
   // ---- page -----------------------------------------------------------------
   const canvasHost = h('div', { class: 'ar-canvas' });
-  const hpFill = h('span', { class: 'ar-bar__fill' });
-  const hpText = h('span', { class: 'ar-bar__text' });
-  const xpFill = h('span', { class: 'ar-bar__fill' });
-  const levelText = h('span', { class: 'ar-level' });
-  const goldText = h('span');
-  const weaponDot = h('span', { class: 'ar-weaponpill__dot' });
-  const weaponText = h('span');
-  const worldText = h('span', { class: 'ar-worldname' });
-  const bossName = h('span', { class: 'ar-bossbar__name' });
-  const bossFill = h('span', { class: 'ar-bar__fill' });
-  const bossBar = h('div', { class: 'ar-bossbar', hidden: true }, bossName, h('div', { class: 'ar-bar ar-bar--boss' }, bossFill));
-  const mapCanvas = h('canvas', { class: 'ar-minimap', role: 'button', tabindex: '0', 'aria-label': 'Open the map', onclick: () => openMap(), onkeydown: (e) => (e.key === 'Enter' || e.key === ' ') && openMap() });
-  const floaters = h('div', { class: 'ar-floaters', 'aria-hidden': 'true' });
-  const banner = h('div', { class: 'ar-banner', 'aria-live': 'polite' });
-  const notice = h('div', { class: 'ar-notice', 'aria-live': 'polite' });
-  const interact = h('button', { class: 'ar-chip ar-chip--button ar-interact', type: 'button', hidden: true, onclick: () => openShop() }, 'Trade with the merchant');
-  const hint = h('div', { class: 'ar-hint' }, matchMedia('(pointer: coarse)').matches ? 'Drag anywhere to move' : 'Move with WASD or the arrow keys, or drag');
-  const fade = h('div', { class: 'ar-fade' }, h('span', { class: 'ar-fade__text' }));
   const overlay = h('div', { class: 'ar-overlay', hidden: true });
   const stickKnob = h('span', { class: 'ar-stick__knob' });
   const stickBase = h('div', { class: 'ar-stick', hidden: true }, stickKnob);
-  const heroButton = h('button', { class: 'ar-chip ar-chip--button ar-herobtn', type: 'button', onclick: () => openHero() }, h('span', { class: 'ar-herobtn__icon' }), 'Hero');
-  const hud = h(
-    'div',
-    { class: 'ar-hud' },
-    h(
-      'div',
-      { class: 'ar-hud__row' },
-      h('button', { class: 'ar-chip ar-chip--button', type: 'button', onclick: () => exit() }, '‹ Games'),
-      h(
-        'div',
-        { class: 'ar-hud__right' },
-        h('span', { class: 'ar-chip ar-gold', 'aria-label': 'Gold' }, h('span', { class: 'ar-gold__coin' }), goldText),
-        heroButton,
-        h('button', { class: 'ar-chip ar-chip--button ar-chip--icon', type: 'button', 'aria-label': 'Settings', onclick: () => openSettings() }, '⚙'),
-      ),
-    ),
-    h(
-      'div',
-      { class: 'ar-hud__row ar-hud__row--top' },
-      h(
-        'div',
-        { class: 'ar-bars' },
-        h('div', { class: 'ar-bar ar-bar--hp', role: 'img', 'aria-label': 'Health' }, hpFill, hpText),
-        h('div', { class: 'ar-xprow' }, levelText, h('div', { class: 'ar-bar ar-bar--xp', role: 'img', 'aria-label': 'Experience' }, xpFill)),
-        worldText,
-      ),
-      mapCanvas,
-    ),
-  );
-  const weaponPill = h('button', { class: 'ar-chip ar-chip--button ar-weaponpill', type: 'button', onclick: () => openHero('staff') }, weaponDot, weaponText);
-  const edges = h('div', { class: 'ar-edges', 'aria-hidden': 'true' });
-  const frame = h('div', { class: 'ar-root' }, canvasHost, floaters, edges, stickBase, hud, bossBar, weaponPill, interact, notice, banner, hint, overlay, fade);
+  const ui = createHud({ exit: () => exit(), hero: (slot) => openHero(slot), settings: () => openSettings(), shop: () => openShop(), map: () => openMap() });
+  const mapCanvas = ui.mapCanvas;
+  const frame = h('div', { class: 'ar-root' }, canvasHost, ...ui.behind, stickBase, ...ui.front, overlay, ...ui.last);
   mountNodes(root, frame);
 
   // ---- 3D -------------------------------------------------------------------
@@ -147,7 +100,13 @@ export function mount({ root, store, leave }) {
     );
     return null;
   }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+  // Sharpness follows the device: starts at the screen's pixel ratio (up to
+  // 1.75) and steps down when frames come too slowly, up again when there is
+  // room (see adaptQuality()).
+  const maxRatio = Math.min(window.devicePixelRatio || 1, 1.75);
+  let pixelRatio = maxRatio;
+  let stillDrawn = false; // a screen is open and the world behind it has been drawn once
+  renderer.setPixelRatio(pixelRatio);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   canvasHost.append(renderer.domElement);
@@ -156,10 +115,14 @@ export function mount({ root, store, leave }) {
   const player = hero();
   const drawMap = createMap(mapCanvas, 108);
 
+  const view = { width: 1, height: 1 }; // the canvas in CSS pixels (read once per resize, not per frame)
   function resize() {
     const { width, height } = canvasHost.getBoundingClientRect();
     if (!width || !height) return;
+    view.width = width;
+    view.height = height;
     renderer.setSize(width, height, false);
+    stillDrawn = false;
     camera.aspect = width / height;
     camera.fov = camera.aspect < 1 ? 55 : 50;
     camera.updateProjectionMatrix();
@@ -219,7 +182,6 @@ export function mount({ root, store, leave }) {
   let explored = new Uint8Array(MAP_CELLS * MAP_CELLS); // this world's uncovered map cells
   let exploreIn = 0;
   let poolSlow = { factor: 1, left: 0 }; // a boss's pool slowing the hero
-  const pops = [];
 
   function refreshStats() {
     stats = heroStats(save);
@@ -230,6 +192,7 @@ export function mount({ root, store, leave }) {
     player.setAppearance(save.appearance ?? DEFAULT_APPEARANCE);
     player.setLook(currentLook());
     updateHud();
+    stillDrawn = false; // the hero behind an open screen may look different now
   }
 
   function currentLook() {
@@ -243,20 +206,8 @@ export function mount({ root, store, leave }) {
   }
 
   function persist() {
-    store.put('plays', {
-      id: SAVE_ID,
-      game: 'arena',
-      ...save,
-      player: { ...save.player },
-      weapons: { ...save.weapons },
-      gear: { ...save.gear },
-      items: [...save.items],
-      looks: { ...save.looks },
-      appearance: save.appearance && { ...save.appearance },
-      bosses: { ...save.bosses },
-      misses: { ...save.misses },
-      bossMisses: { ...save.bossMisses },
-    });
+    // A deep copy: the store keeps its own, the game goes on changing this one.
+    store.put('plays', structuredClone({ id: SAVE_ID, game: 'arena', ...save }));
     sinceSave = 0;
     changed = false;
   }
@@ -268,9 +219,7 @@ export function mount({ root, store, leave }) {
     loading = true;
     input.clear();
     const info = worldInfo(id);
-    fade.querySelector('.ar-fade__text').textContent = info.name;
-    fade.style.setProperty('--tint', info.color);
-    fade.classList.add('is-on');
+    ui.fade(true, info.name, info.color);
     await new Promise((r) => setTimeout(r, world ? 350 : 0));
     const module = await info.load();
     if (disposed) return;
@@ -342,13 +291,12 @@ export function mount({ root, store, leave }) {
     zoom = baseZoom;
     camera.position.set(save.player.x, 0, save.player.z).addScaledVector(CAMERA_OFFSET, zoom);
     camera.lookAt(save.player.x, 0.8, save.player.z);
-    worldText.textContent = save.cycle ? `${info.name} NG+${save.cycle}` : info.name;
-    worldText.style.color = info.color;
+    ui.world(save.cycle ? `${info.name} NG+${save.cycle}` : info.name, info.color);
     refreshStats();
     persist();
     loading = false;
     last = performance.now();
-    fade.classList.remove('is-on');
+    ui.fade(false);
     if (arrival) showBanner(info.name);
   }
 
@@ -356,13 +304,12 @@ export function mount({ root, store, leave }) {
     fight?.dispose();
     fight = null;
     resetMoving();
-    bossBar.hidden = true;
+    ui.boss(null);
     for (const list of [bolts, shots, effects, loot]) {
       for (const x of list) dispose(x.mesh ?? x.group);
       list.length = 0;
     }
-    floaters.replaceChildren();
-    pops.length = 0;
+    ui.clearPops();
     if (!world) return;
     world.scene.remove(player.group);
     dispose(world.scene);
@@ -436,11 +383,43 @@ export function mount({ root, store, leave }) {
 
   function loop(now) {
     raf = requestAnimationFrame(loop);
-    const dt = Math.min(0.05, (now - last) / 1000);
+    const frameTime = (now - last) / 1000;
+    const dt = Math.min(0.05, frameTime);
     last = now;
     if (!world) return;
-    if (!panel && !loading) update(dt);
+    if (panel || loading) {
+      // Paused: nothing moves, so the world is drawn once and left (the 3D
+      // figure in a screen has the GPU to itself).
+      if (!stillDrawn || loading) render(dt);
+      stillDrawn = !loading;
+      return;
+    }
+    stillDrawn = false;
+    update(dt);
     render(dt);
+    adaptQuality(frameTime);
+  }
+
+  // Frames over the last second: below about 45 per second the picture gets a
+  // little softer (down to 1 pixel per CSS pixel); after five smooth seconds
+  // it gets sharper again.
+  let quality = { time: 0, frames: 0, smooth: 0 };
+  function adaptQuality(frameTime) {
+    if (frameTime > 0.25) return; // a hiccup (tab switch, loading), not the speed
+    quality.time += frameTime;
+    quality.frames += 1;
+    if (quality.time < 1) return;
+    const fps = quality.frames / quality.time;
+    quality = { time: 0, frames: 0, smooth: fps > 56 ? quality.smooth + 1 : 0 };
+    let next = pixelRatio;
+    if (fps < 45 && pixelRatio > 1) next = Math.max(1, pixelRatio - 0.25);
+    else if (quality.smooth >= 5 && pixelRatio < maxRatio) next = Math.min(maxRatio, pixelRatio + 0.25);
+    if (next !== pixelRatio) {
+      pixelRatio = next;
+      quality.smooth = 0;
+      renderer.setPixelRatio(pixelRatio);
+      resize();
+    }
   }
 
   function update(dt) {
@@ -455,7 +434,7 @@ export function mount({ root, store, leave }) {
     if (moving) {
       if (!moved) {
         moved = true;
-        hint.hidden = true;
+        ui.hideHint();
       }
       const speed = stats.speed * (poolSlow.left > 0 ? poolSlow.factor : 1); // a boss's pool slows
       me.x += dir.x * speed * dt;
@@ -474,7 +453,7 @@ export function mount({ root, store, leave }) {
     // Stepping into the boss's ring starts the fight and seals the ring.
     if (boss.hp > 0 && !fight.active && distance(me, world.layout.boss) < ARENA_RADIUS - 0.8) {
       fight.start();
-      bossBar.hidden = false;
+      ui.boss(boss);
     }
     if (fight.active) fight.confine(me, PLAYER_RADIUS + 0.3); // the sealed ring holds the hero in
     // Chests open when you walk up to them.
@@ -503,12 +482,12 @@ export function mount({ root, store, leave }) {
     updateShots(dt);
     fight.update(dt);
     tickTextures(dt);
-    if (!fight.active && boss.hp > 0 && !bossBar.hidden) bossBar.hidden = true;
+    if (!fight.active && boss.hp > 0 && ui.bossShown) ui.boss(null);
     updateLoot(dt);
 
     // The merchant: a button when close enough.
     const nearMerchant = world.merchant && Math.hypot(me.x - MERCHANT.x, me.z - MERCHANT.z) < 3.3;
-    interact.hidden = !nearMerchant;
+    ui.merchant(nearMerchant);
     updateHud();
   }
 
@@ -664,7 +643,7 @@ export function mount({ root, store, leave }) {
     const drop = rollBossDrop(world.id, save.bossMisses[world.id] ?? 0, Math.random, save.cycle);
     save.bossMisses[world.id] = drop.misses;
     drop.items.forEach((id, i) => dropLoot(id, e.x + (i - 0.5) * 1.6, e.z + 1));
-    bossBar.hidden = true;
+    ui.boss(null);
     sfx.victory();
     const next = nextWorld(world.id);
     if (first && next) {
@@ -821,7 +800,7 @@ export function mount({ root, store, leave }) {
           type: 'button',
           onclick: () => {
             equipStaff(id);
-            notice.replaceChildren();
+            ui.clearNotice();
           },
         },
         'Equip',
@@ -829,17 +808,16 @@ export function mount({ root, store, leave }) {
     );
   }
 
-  function showNotice(...children) {
-    mountNodes(notice, h('div', { class: 'ar-notice__card' }, ...children));
-    clearTimeout(showNotice.timer);
-    showNotice.timer = setTimeout(() => notice.replaceChildren(), 8000);
-  }
+  const showNotice = (...children) => ui.notice(...children);
+  const showBanner = (text) => ui.banner(text);
+  const pop = (text, x, y, z, cls) => ui.pop(text, x, y, z, cls);
 
   // ---- enemies --------------------------------------------------------------
 
   function createEnemy(spot, kind, isBoss = false) {
     const stats = isBoss ? bossStats(kind, spot.level) : enemyStats(kind, spot.level);
     const model = kind.model();
+    mergeMeshes(model.group, [...model.group.children]); // a few draw calls per enemy instead of a dozen
     const holder = new THREE.Group();
     holder.add(model.group);
     const bar = healthBar(isBoss ? 2.2 : kind.heavy ? 1.3 : 0.9);
@@ -940,7 +918,7 @@ export function mount({ root, store, leave }) {
       if (g.giveUp) {
         e.state = 'return';
         e.rage = 0;
-        if (e.boss) bossBar.hidden = true;
+        if (e.boss) ui.boss(null);
       }
     }
 
@@ -1090,7 +1068,7 @@ export function mount({ root, store, leave }) {
     for (const e of enemies) if (e.state === 'chase') e.state = 'return';
     fight.reset();
     for (const s of [...shots]) remove(shots, s);
-    bossBar.hidden = true;
+    ui.boss(null);
     camera.position.set(0, 0, 0).addScaledVector(CAMERA_OFFSET, zoom);
     persist();
   }
@@ -1106,7 +1084,7 @@ export function mount({ root, store, leave }) {
     if (panel) return false;
     if (code === 'KeyP') return openSettings(), true;
     if (code === 'KeyI' || code === 'KeyH') return openHero(), true;
-    if (code === 'KeyE' && !interact.hidden) return openShop(), true;
+    if (code === 'KeyE' && ui.nearMerchant) return openShop(), true;
     if (code === 'KeyM') return openMap(), true;
     return false;
   }
@@ -1140,6 +1118,7 @@ export function mount({ root, store, leave }) {
   function setAppearance(next) {
     save.appearance = { ...next };
     player.setAppearance(save.appearance);
+    stillDrawn = false;
     persist();
   }
 
@@ -1175,6 +1154,7 @@ export function mount({ root, store, leave }) {
     if (id === null) delete save.looks[slot];
     else save.looks[slot] = id;
     player.setLook(currentLook());
+    stillDrawn = false;
     persist();
   }
 
@@ -1214,7 +1194,7 @@ export function mount({ root, store, leave }) {
 
   function openShop() {
     if (!openPanel('shop')) return;
-    panelCleanup = renderShop(overlay, {
+    renderShop(overlay, {
       save,
       actions: {
         close: closePanel,
@@ -1236,13 +1216,11 @@ export function mount({ root, store, leave }) {
           updateHud();
           return true;
         },
-        setLook,
         equip(slot, id) {
           save.gear[slot] = id;
           refreshStats();
           persist();
         },
-        look: () => currentLook(),
       },
     });
   }
@@ -1395,12 +1373,9 @@ export function mount({ root, store, leave }) {
     world.sun.target.position.set(me.x, 0, me.z);
 
     renderer.render(world.scene, camera);
-    drawPops(dt);
+    ui.drawPops(dt, toScreen);
     drawEdgeMarkers(me);
-    if (boss && !bossBar.hidden) {
-      bossName.textContent = `${boss.name}, level ${boss.level}`;
-      bossFill.style.width = `${(Math.max(0, boss.hp) / boss.maxHp) * 100}%`;
-    }
+    if (boss && ui.bossShown) ui.boss(boss);
     frameCount += 1;
     if (settings.map && frameCount % 6 === 0) {
       drawMap(mapView(true, 30));
@@ -1483,7 +1458,7 @@ export function mount({ root, store, leave }) {
       h(
         'div',
         { class: 'ar-panel ar-mappanel', role: 'dialog', 'aria-label': 'Map' },
-        panelHead({ title: worldText.textContent, meta: 'Walk around to fill in the map. Gold: chests not yet opened.', onClose: closePanel }),
+        panelHead({ title: ui.worldName, meta: 'Walk around to fill in the map. Gold: chests not yet opened.', onClose: closePanel }),
         canvas,
       ),
     );
@@ -1523,11 +1498,10 @@ export function mount({ root, store, leave }) {
   }
 
   // Enemies that are after the hero but off screen: a small arrow at the edge points at them.
-  const markers = [];
   function drawEdgeMarkers(me) {
-    const { width, height } = canvasHost.getBoundingClientRect();
+    const { width, height } = view;
     const list = panel || loading ? [] : enemies.filter((e) => e.state === 'chase' && distance(e, me) < 30).slice(0, 10);
-    let used = 0;
+    const arrows = [];
     for (const e of list) {
       tmp.set(e.x, 1, e.z).project(camera);
       const inside = tmp.z < 1 && Math.abs(tmp.x) < 0.97 && Math.abs(tmp.y) < 0.97;
@@ -1541,68 +1515,28 @@ export function mount({ root, store, leave }) {
       }
       const k = 1 / Math.max(Math.abs(dx), Math.abs(dy), 1e-6);
       const inset = 22;
-      const x = width / 2 + dx * k * (width / 2 - inset);
-      const y = height / 2 + dy * k * (height / 2 - inset);
-      let el = markers[used];
-      if (!el) {
-        el = h('span', { class: 'ar-edge' });
-        markers.push(el);
-        edges.append(el);
-      }
-      el.hidden = false;
-      el.classList.toggle('is-boss', Boolean(e.boss));
-      el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) rotate(${Math.atan2(dy, dx)}rad)`;
-      used += 1;
+      arrows.push({ x: width / 2 + dx * k * (width / 2 - inset), y: height / 2 + dy * k * (height / 2 - inset), angle: Math.atan2(dy, dx), boss: Boolean(e.boss) });
     }
-    for (let i = used; i < markers.length; i += 1) markers[i].hidden = true;
+    ui.drawEdges(arrows);
   }
 
-  // Damage numbers float up from where the hit landed.
-  function pop(text, x, y, z, cls) {
-    if (pops.length > 40) return;
-    const el = h('span', { class: `ar-pop ${cls}` }, text);
-    floaters.append(el);
-    pops.push({ el, x, y, z, age: 0 });
-  }
-
-  function drawPops(dt) {
-    const { width, height } = canvasHost.getBoundingClientRect();
-    for (const p of [...pops]) {
-      p.age += dt;
-      if (p.age > 0.9) {
-        p.el.remove();
-        pops.splice(pops.indexOf(p), 1);
-        continue;
-      }
-      tmp.set(p.x, p.y + p.age * 1.2, p.z).project(camera);
-      p.el.style.transform = `translate(${((tmp.x + 1) / 2) * width}px, ${((1 - tmp.y) / 2) * height}px) translate(-50%, -50%)`;
-      p.el.style.opacity = String(1 - Math.max(0, p.age - 0.6) / 0.3);
-    }
+  /** A point in the world in pixels on the canvas. */
+  function toScreen(x, y, z) {
+    tmp.set(x, y, z).project(camera);
+    return { x: ((tmp.x + 1) / 2) * view.width, y: ((1 - tmp.y) / 2) * view.height };
   }
 
   function updateHud() {
-    hpFill.style.width = `${(Math.max(0, save.hp) / stats.maxHp) * 100}%`;
-    hpText.textContent = `${Math.ceil(Math.max(0, save.hp))} / ${stats.maxHp}`;
-    xpFill.style.width = `${Math.min(100, (save.xp / xpToNext(save.level)) * 100)}%`;
-    levelText.textContent = `Lv ${save.level}`;
-    goldText.textContent = String(save.gold);
+    ui.stats({ hp: save.hp, maxHp: stats.maxHp, xp: save.xp, xpNeeded: xpToNext(save.level), level: save.level, gold: save.gold });
   }
 
   function showWeapon() {
     const upgrade = save.weapons[save.equipped];
-    weaponDot.style.background = WEAPONS[save.equipped].color;
-    weaponText.textContent = `${WEAPONS[save.equipped].name}${upgrade ? ` +${upgrade}` : ''}`;
+    ui.weapon(`${WEAPONS[save.equipped].name}${upgrade ? ` +${upgrade}` : ''}`, WEAPONS[save.equipped].color);
     if (shownWeapon !== save.equipped) {
       player.setWeapon(save.equipped, WEAPONS[save.equipped].color);
       shownWeapon = save.equipped;
     }
-  }
-
-  function showBanner(text) {
-    banner.textContent = text;
-    banner.classList.remove('is-showing');
-    void banner.offsetWidth;
-    banner.classList.add('is-showing');
   }
 
   function remove(list, x) {
@@ -1678,6 +1612,9 @@ export function mount({ root, store, leave }) {
     get zoom() {
       return zoom;
     },
+    get pixelRatio() {
+      return pixelRatio;
+    },
     get drawCalls() {
       return renderer.info.render.calls;
     },
@@ -1692,7 +1629,7 @@ export function mount({ root, store, leave }) {
     disposed = true;
     if (world) persist();
     cancelAnimationFrame(raf);
-    clearTimeout(showNotice.timer);
+    ui.dispose();
     document.removeEventListener('visibilitychange', onVisibility);
     resizer.disconnect();
     input.dispose();
@@ -1705,18 +1642,6 @@ export function mount({ root, store, leave }) {
 }
 
 /** Free the GPU memory of an object and everything in it. */
-function dispose(object) {
-  object?.traverse((m) => {
-    if (m.isMesh || m.isLine || m.isSprite || m.isPoints) {
-      m.geometry?.dispose();
-      for (const x of Array.isArray(m.material) ? m.material : [m.material]) {
-        for (const key of ['map', 'bumpMap', 'emissiveMap']) x?.[key]?.dispose();
-        x?.dispose();
-      }
-    }
-  });
-}
-
 /** The signed difference between two angles, between -π and π. */
 function angleDiff(a, b) {
   let d = (a - b) % (Math.PI * 2);

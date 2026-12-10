@@ -184,6 +184,20 @@ export function pines(scene, trees, shades = ['#3f7d3a', '#4f8f3e', '#356c35'], 
   }
 }
 
+/**
+ * A pool of light on the ground (a soft additive disc): looks like a lamp
+ * shining down, without the cost of a real light on every surface.
+ */
+export function glowPool(scene, x, z, colour, radius = 6, strength = 0.55) {
+  const pool = new THREE.Mesh(
+    new THREE.CircleGeometry(radius, 32).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: colour, map: dotTexture(), transparent: true, opacity: strength, depthWrite: false, blending: THREE.AdditiveBlending }),
+  );
+  pool.position.set(x, 0.06, z);
+  scene.add(pool);
+  return pool;
+}
+
 function dotTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 32;

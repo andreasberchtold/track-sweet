@@ -15,7 +15,7 @@
 // The kit comes from the world's boss: { moves: [{ type, phase, count? }],
 // summon: kind id, pool: { colour, slow?, burn? } }.
 
-import { slamWarning } from './models.js';
+import { disposeObject, slamWarning } from './models.js';
 
 const INTERVAL = [4.2, 3.4, 2.7]; // seconds between moves, per phase
 const POOL_TIME = 7;
@@ -90,12 +90,7 @@ export function createBossFight(ctx) {
 
   function remove(obj) {
     scene.remove(obj);
-    obj.traverse((m) => {
-      if (m.isMesh) {
-        m.geometry.dispose();
-        m.material.dispose();
-      }
-    });
+    disposeObject(obj);
   }
 
   function update(dt) {

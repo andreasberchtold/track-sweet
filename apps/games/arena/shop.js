@@ -1,61 +1,34 @@
 // The merchant in the forest clearing: buy common and rare equipment from
-// the worlds you have opened, and change how your gear looks (any item you
-// own can lend its look to a slot, whatever you wear for its stats).
+// the worlds you have opened, and a sword.
 
 import { h, mount } from '../../../core/dom.js';
 import { RARITIES, SLOT_NAMES, STATS, compareItem, price, shopStock, item as getItem } from './gear.js';
 import { WORLDS, unlockedWorlds } from './worlds/index.js';
 import { lookColour, slotIcon } from './icons.js';
 import { WEAPONS } from './weapons.js';
-import { heroFigure, keepScroll, looksChooser, splitLooks } from './looks.js';
-import { panelHead, tabs } from './ui.js';
+import { keepScroll } from './looks.js';
+import { panelHead } from './ui.js';
 
-/** ctx: { save, actions: { close, buy(id, price) -> bool, buyWeapon(id, price) -> bool, setLook(slot, id|null|'none'), equip(slot, id), look() -> current look } } */
+/** ctx: { save, actions: { close, buy(id, price) -> bool, buyWeapon(id, price) -> bool, equip(slot, id) } } */
 export function renderShop(container, ctx) {
   const { save, actions } = ctx;
-  let tab = 'buy';
   let message = null;
+  let drawn = false;
 
-  let shownTab = null;
   function draw() {
     const restore = keepScroll(container);
-    const sameTab = shownTab === tab;
-    shownTab = tab;
     mount(
       container,
       h(
         'div',
         { class: 'ar-panel ar-panel--wide ar-shop', role: 'dialog', 'aria-label': 'Merchant' },
-        panelHead({
-          title: 'Merchant',
-          meta: tab === 'buy' ? 'Gear from every world you have opened, and a sword.' : 'Wear one item, show another. Looks cost nothing.',
-          gold: save.gold,
-          onClose: close,
-        }),
-        tabs(
-          [
-            ['buy', 'Buy'],
-            ['looks', 'Looks'],
-          ],
-          tab,
-          (t) => {
-            tab = t;
-            message = null;
-            if (t !== 'looks') figure.dispose();
-            draw();
-          },
-          'Merchant',
-        ),
-        h('div', { class: `ar-panel__body${tab === 'looks' ? ' ar-panel__body--split' : ''}` }, message && h('p', { class: 'ar-message', role: 'status' }, message), tab === 'buy' ? buyList() : looks()),
+        panelHead({ title: 'Merchant', meta: 'Gear from every world you have opened, and a sword.', gold: save.gold, onClose: actions.close }),
+        h('div', { class: 'ar-panel__body' }, message && h('p', { class: 'ar-message', role: 'status' }, message), buyList()),
       ),
     );
-    if (sameTab) restore();
+    if (drawn) restore();
+    drawn = true;
     container.querySelector('.ar-close').focus({ preventScroll: true });
-  }
-
-  function close() {
-    figure.dispose();
-    actions.close();
   }
 
   function buyList() {
@@ -157,14 +130,5 @@ export function renderShop(container, ctx) {
     );
   }
 
-  const figure = heroFigure(save, actions.look);
-  function looks() {
-    return splitLooks(
-      figure.element(),
-      looksChooser(save, { setLook: actions.setLook, redraw: draw }),
-    );
-  }
-
   draw();
-  return () => figure.dispose();
 }

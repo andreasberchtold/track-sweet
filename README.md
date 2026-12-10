@@ -374,10 +374,10 @@ the mage looks. Weapons are upgraded here with gold, up to +10: the card
 shows exactly what the next step gives in numbers (damage per hit, attacks
 per second, damage per second, and on some steps one more target, a bigger
 splash or one more lightning jump, marked "New"), and an upgrade gets a
-flash, sparks, a chime and the new numbers counting up. "Looks" lets any item you own lend its look to a slot, or show
-no hat or no amulet (the same as at the merchant); the 3D figure stays in
-view while the options scroll. "Stats" shows the
-hero's numbers with the weapon in hand, bonuses from equipment and
+flash, sparks, a chime and the new numbers counting up. "Looks" lets any
+item you own lend its look to a slot, or show no hat or no amulet; the 3D
+figure stays in view while the options scroll. "Stats" shows the hero's
+numbers with the weapon in hand, bonuses from equipment and
 progress.
 
 Weapons. Staffs attack from 9 m. Melee weapons hit harder and strike
@@ -400,9 +400,7 @@ and sometimes their legendary (more likely each time it does not come). A
 second copy of something you own is sold on the spot. The merchant in the
 forest clearing (E, or the button when you stand next to him) sells common
 and rare gear from every world you have opened (of the current New Game+
-round), and under "Looks" lets any item you own lend its look to a slot (or
-no hat at all), whatever you wear for the stats, with a 3D figure of the
-hero to turn by dragging.
+round) and a sword.
 
 Settings (⚙, or Esc). Sound effects, the map, full screen, changing your
 hero, savegames (export, load, reset), New Game+ once it is open, and
@@ -431,20 +429,25 @@ landmark, chests and boss plateau, seeded and checked to be reachable),
 are in `bossfight.js` (moves, phases, warnings, the sealed ring). 3D:
 `herofigure.js` (the hero: the person from `appearance.js` and the gear's
 looks, merged into a few meshes), `models.js` (hats, weapons, effects,
-chests), `preview.js` (the
-turnable hero figure) and `looks.js` (choosing looks, used by the Hero
-screen and the merchant), `worlds/common.js` (ground, the terrain from the
+chests; merging a figure's parts into one mesh per material, so an enemy
+costs two to six draw calls), `preview.js` (the turnable hero figure),
+`looks.js` (choosing looks and the hero), `worlds/common.js` (ground, the terrain from the
 layout, instanced decorations, particles, gates, the boss arena, the
 merchant) and
 one file per world (`worlds/forest.js`, ...) with its scene, enemy figures
 and boss. Screens: `herosheet.js`, `shop.js`, `settings.js` (shared pieces
-in `ui.js`). Also
-`input.js`, `minimap.js`, `sfx.js` (sounds made with Web Audio) and
-`game.js` (the loop). Only the world you are in is loaded: its file is
+in `ui.js`); `hud.js` is what is drawn over the 3D view (bars, banners,
+damage numbers, edge arrows). Also `input.js`, `minimap.js`, `sfx.js`
+(sounds made with Web Audio) and `game.js` (the loop and the rules in
+play). Only the world you are in is loaded: its file is
 imported when you travel there and the previous world's scene is freed.
 Trees, rocks and the like are instanced meshes (one draw call per kind), and
 enemies far away are neither updated nor drawn; a world needs about 100 to
-220 draw calls. The start screen only loads `summary.js`, so the 3D engine
+200 draw calls. The picture's sharpness follows the device: it starts at
+the screen's pixel ratio (up to 1.75) and steps down when the frame rate
+drops below about 45, up again when there is room. While a screen is open
+the world behind it is drawn once, not every frame. Glows on the ground
+stand in for extra lights, which would make every surface more costly. The start screen only loads `summary.js`, so the 3D engine
 (about 700 KB) is loaded when the game is opened. three.js r170 is in
 `apps/games/lib/three/`; to update it, replace `three.module.min.js` with
 the file of the same name from a newer release's `build/` folder.

@@ -2,7 +2,7 @@
 // and ice cliffs around the edge, with snow falling. Ice wolves (fast), yetis
 // (heavy) and frost wisps that shoot ice; the Frost Titan guards the gate.
 
-import { THREE, edgeRing, glow, ground, instanced, mat, mesh, particles, patch, pines, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid, textured } from './common.js';
+import { THREE, edgeRing, glow, ground, instanced, mat, mesh, particles, patch, pines, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid, textured, glowPool } from './common.js';
 
 export const look = { stone: '#9fb3c8', flame: '#8fdcff' };
 
@@ -107,9 +107,7 @@ function iceHeart(scene, { x, z }) {
     spike.castShadow = true;
     scene.add(spike);
   });
-  const light = new THREE.PointLight('#7fdcff', 14, 12, 1.6);
-  light.position.set(x, 3, z);
-  scene.add(light);
+  glowPool(scene, x, z, '#7fdcff', 7); // light from the landmark on the ground
 }
 
 // ---- figures --------------------------------------------------------------------------

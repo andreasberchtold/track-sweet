@@ -13,6 +13,59 @@ function mesh(geometry, material, x = 0, y = 0, z = 0) {
   return m;
 }
 
+/** Frees the GPU memory of an object and everything under it (geometries, materials, their textures). */
+export function disposeObject(object, keep = null) {
+  object?.traverse((m) => {
+    if (!(m.isMesh || m.isLine || m.isSprite || m.isPoints)) return;
+    m.geometry?.dispose();
+    for (const x of Array.isArray(m.material) ? m.material : [m.material]) {
+      if (!x || x === keep) continue;
+      for (const key of ['map', 'bumpMap', 'emissiveMap']) x[key]?.dispose();
+      x.dispose();
+    }
+  });
+}
+
+/**
+ * Bakes the meshes under `roots` (that do not move on their own) into one
+ * mesh per material, as children of `parent`: twenty small parts become two
+ * or three draw calls. Other objects (lights, groups) stay where they are.
+ */
+export function mergeMeshes(parent, roots) {
+  parent.updateMatrixWorld(true);
+  const inverse = parent.matrixWorld.clone().invert();
+  const byMaterial = new Map();
+  const matrix = new THREE.Matrix4();
+  const meshes = [];
+  for (const root of roots) root.traverse((o) => o.isMesh && meshes.push(o));
+  for (const o of meshes) {
+    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    g.applyMatrix4(matrix.multiplyMatrices(inverse, o.matrixWorld));
+    if (!byMaterial.has(o.material)) byMaterial.set(o.material, []);
+    byMaterial.get(o.material).push(g);
+    o.geometry.dispose();
+    o.parent?.remove(o);
+  }
+  for (const [material, parts] of byMaterial) {
+    const count = parts.reduce((n, g) => n + g.attributes.position.count, 0);
+    const position = new Float32Array(count * 3);
+    const normal = new Float32Array(count * 3);
+    let at = 0;
+    for (const g of parts) {
+      position.set(g.attributes.position.array, at * 3);
+      normal.set(g.attributes.normal.array, at * 3);
+      at += g.attributes.position.count;
+      g.dispose();
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+    const m = new THREE.Mesh(geometry, material);
+    m.castShadow = !material.transparent && material.type !== 'MeshBasicMaterial';
+    parent.add(m);
+  }
+}
+
 export const DEFAULT_LOOK = {
   hat: { shape: 'wizard', color: '#3d5bd6' },
   robe: { color: '#3d5bd6', trim: '#c58b3c' },

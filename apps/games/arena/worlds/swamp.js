@@ -3,7 +3,7 @@
 // Skeletons, bog lurkers (heavy) and ghosts that throw cold fire; the Bog
 // Lich guards the gate to the volcano.
 
-import { THREE, edgeRing, glow, ground, instanced, mat, mesh, particles, patch, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid, textured } from './common.js';
+import { THREE, edgeRing, glow, ground, instanced, mat, mesh, particles, patch, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid, textured, glowPool } from './common.js';
 
 export const look = { stone: '#5f6a66', flame: '#7dffb0', liquid: 'rgba(70, 120, 95, 0.85)' };
 
@@ -123,9 +123,7 @@ function ruinedTower(scene, { x, z }) {
   pane.lookAt(x + Math.cos(0.6) * 5, 4.2, z + Math.sin(0.6) * 5);
   scene.add(pane, mesh(new THREE.CylinderGeometry(2.5, 2.6, 0.5, 10), mat('#34482d'), x, 0.1, z));
   for (let i = 0; i < 5; i += 1) scene.add(mesh(new THREE.DodecahedronGeometry(0.5 + (i % 2) * 0.3, 0), stone, x + Math.cos(i * 1.4) * 3.2, 0.3, z + Math.sin(i * 1.4) * 3.2));
-  const light = new THREE.PointLight('#7dffb0', 10, 10, 1.6);
-  light.position.set(x + Math.cos(0.6) * 3, 4, z + Math.sin(0.6) * 3);
-  scene.add(light);
+  glowPool(scene, x, z, '#7dffb0', 6); // light from the landmark on the ground
 }
 
 // ---- figures --------------------------------------------------------------------------

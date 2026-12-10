@@ -7,7 +7,6 @@
 export const WORLD_RADIUS = 64; // the playable circle
 export const SAFE_RADIUS = 10; // no enemies in the clearing
 export const PLAYER_RADIUS = 0.45;
-export const ATTACK_RANGE = 9;
 export const RESPAWN_TIME = 45;
 export const BOSS_RESPAWN = 120;
 

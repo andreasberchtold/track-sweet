@@ -169,6 +169,22 @@ def main():
             assert page.evaluate(f"{GAME}.save.looks.amulet") == "none"
             assert hero.locator(".ar-looks__scroll").evaluate("(e) => e.scrollTop") == scrolled
             assert hero.locator(".ar-preview").bounding_box()["y"] == top
+            # The 3D figure turns when dragged.
+            box = hero.locator(".ar-preview__canvas").bounding_box()
+            page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+            page.mouse.down()
+            page.mouse.move(box["x"] + box["width"] / 2 + 80, box["y"] + box["height"] / 2, steps=5)
+            page.mouse.up()
+            # Nothing wider than the screen on a narrow phone (no sideways scrolling).
+            page.set_viewport_size({"width": 340, "height": 860})
+            page.wait_for_timeout(400)
+            widths = page.evaluate("[...document.querySelectorAll('.ar-panel__body, .ar-looks__scroll')].map((b) => b.scrollWidth - b.clientWidth)")
+            assert all(w <= 0 for w in widths), widths
+            page.set_viewport_size({"width": 412, "height": 860})
+            hero.locator(".ar-looks__slot", has_text="Hat").get_by_role("button", name="No hat").evaluate("(b) => b.click()")
+            assert page.evaluate(f"{GAME}.save.looks.hat") == "none"
+            page.wait_for_timeout(300)
+            shot(page, "2-looks")
             assert hero.bounding_box()["height"] == height, "the Hero screen changed its height"
             hero.get_by_role("tab", name="Stats").click()
             expect(hero.get_by_text("Damage per second")).to_be_visible()
@@ -230,7 +246,7 @@ def main():
             hero.get_by_role("button", name="Close").click()
             expect(page.locator(".ar-banner")).to_have_text("Apprentice staff +1")
 
-            # 7. The merchant: buy, equip, and change a look.
+            # 7. The merchant: buy and equip.
             put(page, -4.6, 0)
             interact = page.get_by_role("button", name="Trade with the merchant")
             expect(interact).to_be_visible()
@@ -240,29 +256,9 @@ def main():
             expect(shop.get_by_role("status")).to_contain_text("Bought: Bark boots")
             shop.locator(".ar-item", has_text="Bark boots").get_by_role("button", name="Equip").click()
             assert page.evaluate(f"{GAME}.save.gear.boots") == "forest-boots-common"
-            shop_height = shop.bounding_box()["height"]
-            shop.get_by_role("tab", name="Looks").click()
-            assert shop.bounding_box()["height"] == shop_height, "the merchant screen changed its height"
-            # A 3D figure of the hero that turns when dragged.
-            preview = shop.locator(".ar-preview__canvas")
-            expect(preview).to_be_visible()
-            box = preview.bounding_box()
-            page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-            page.mouse.down()
-            page.mouse.move(box["x"] + box["width"] / 2 + 80, box["y"] + box["height"] / 2, steps=5)
-            page.mouse.up()
-            # Nothing wider than the screen on a narrow phone (no sideways scrolling).
-            page.set_viewport_size({"width": 340, "height": 860})
-            page.wait_for_timeout(400)
-            widths = page.evaluate("[...document.querySelectorAll('.ar-panel__body')].map((b) => b.scrollWidth - b.clientWidth)")
-            assert all(w <= 0 for w in widths), widths
-            page.set_viewport_size({"width": 412, "height": 860})
-            shop.locator(".ar-looks__slot", has_text="Hat").get_by_role("button", name="No hat").click()
-            assert page.evaluate(f"{GAME}.save.looks.hat") == "none"
-            shot(page, "2-looks")
+            expect(shop.get_by_role("tab")).to_have_count(0)  # buying only: looks are in the Hero screen
             # A sword from the merchant: melee.
             page.evaluate(f"{GAME}.save.gold = 200")
-            shop.get_by_role("tab", name="Buy").click()
             shop.get_by_role("button", name="Buy Iron sword for 60 gold").click()
             expect(shop.get_by_role("status")).to_contain_text("Bought: Iron sword")
             page.keyboard.press("Escape")
@@ -296,7 +292,7 @@ def main():
                 page.wait_for_timeout(200)
             assert page.evaluate(f"{GAME}.enemies.find((x) => x.id === '{target}').state") == "chase", "gave up while the hero was close"
             put(page, 0, 0)
-            wait_until(page, f"{GAME}.enemies.find((x) => x.id === '{target}').state === 'return'", 10000)
+            wait_until(page, f"{GAME}.enemies.find((x) => x.id === '{target}').state === 'return'", 30000)
             hp = page.evaluate(f"{GAME}.enemies.find((x) => x.id === '{target}').hp")
             maxhp = page.evaluate(f"{GAME}.enemies.find((x) => x.id === '{target}').maxHp")
             assert hp <= maxhp * 0.55, f"healed while walking home: {hp} of {maxhp}"

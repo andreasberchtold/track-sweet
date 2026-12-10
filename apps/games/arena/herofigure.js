@@ -7,7 +7,7 @@
 // out under the robe), hand holds the weapon, tip is where bolts start.
 
 import * as THREE from '../lib/three/three.module.min.js';
-import { DEFAULT_LOOK, hatModel, weaponModel } from './models.js';
+import { DEFAULT_LOOK, disposeObject, hatModel, mergeMeshes as mergeInto, weaponModel } from './models.js';
 import { DEFAULT_APPEARANCE } from './appearance.js';
 
 const soft = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.68, ...extra });
@@ -27,47 +27,6 @@ function blob(parent, r, material, x, y, z, sx = 1, sy = 1, sz = 1, rot = null, 
   parent.add(m);
   return m;
 }
-/**
- * Bakes the meshes under `roots` into one mesh per material, as children of
- * `parent`: a hundred small parts become a dozen draw calls.
- */
-function mergeInto(parent, roots) {
-  parent.updateMatrixWorld(true);
-  const inverse = parent.matrixWorld.clone().invert();
-  const byMaterial = new Map();
-  const matrix = new THREE.Matrix4();
-  for (const root of roots) {
-    root.updateMatrixWorld(true);
-    root.traverse((o) => {
-      if (!o.isMesh) return;
-      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
-      g.applyMatrix4(matrix.multiplyMatrices(inverse, o.matrixWorld));
-      if (!byMaterial.has(o.material)) byMaterial.set(o.material, []);
-      byMaterial.get(o.material).push(g);
-      o.geometry.dispose();
-    });
-    root.parent?.remove(root);
-  }
-  for (const [material, parts] of byMaterial) {
-    const count = parts.reduce((n, g) => n + g.attributes.position.count, 0);
-    const position = new Float32Array(count * 3);
-    const normal = new Float32Array(count * 3);
-    let at = 0;
-    for (const g of parts) {
-      position.set(g.attributes.position.array, at * 3);
-      normal.set(g.attributes.normal.array, at * 3);
-      at += g.attributes.position.count;
-      g.dispose();
-    }
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
-    geometry.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
-    const m = new THREE.Mesh(geometry, material);
-    m.castShadow = !material.transparent && material.type !== 'MeshBasicMaterial';
-    parent.add(m);
-  }
-}
-
 const shade = (hex, k) => `#${new THREE.Color(hex).multiplyScalar(k).getHexString()}`;
 
 // The robe's outline, bottom to top: [radius, height 0..1 of the robe].
@@ -219,7 +178,7 @@ export function hero() {
   function buildHead(app) {
     if (head) {
       group.remove(head);
-      head.traverse((m) => m.isMesh && (m.geometry.dispose(), m.material !== skinMat && m.material.dispose()));
+      disposeObject(head, skinMat); // the skin's material is kept: the hands and neck share it
       head = null;
     }
     head = new THREE.Group();
@@ -369,7 +328,7 @@ export function hero() {
   function setWeapon(type, colour) {
     if (weapon) {
       hand.remove(weapon);
-      weapon.traverse((m) => m.isMesh && (m.geometry.dispose(), m.material.dispose()));
+      disposeObject(weapon);
     }
     weapon = weaponModel(type, colour);
     weapon.scale.setScalar(0.92);
@@ -403,7 +362,7 @@ export function hero() {
     }
     if (hat) {
       hatHolder.remove(hat);
-      hat.traverse((m) => m.isMesh && (m.geometry.dispose(), m.material.dispose()));
+      disposeObject(hat);
     }
     hat = l.hat ? hatModel(l.hat) : null;
     if (hat) {

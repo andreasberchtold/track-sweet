@@ -2,7 +2,7 @@
 // spires and smoking vents, with embers rising. Ash hounds (fast), lava golems
 // (heavy) and fire imps that throw fire; the Magma Lord is the last boss.
 
-import { THREE, edgeRing, glow, ground, instanced, mat, mesh, particles, patch, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid, textured } from './common.js';
+import { THREE, edgeRing, glow, ground, instanced, mat, mesh, particles, patch, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid, textured, glowPool } from './common.js';
 
 export const look = { stone: '#4a4040', flame: '#ff7a2a', liquid: 'rgba(255, 106, 42, 0.85)' };
 
@@ -121,9 +121,7 @@ function emberCrater(scene, { x, z }) {
     const a = (i / 7) * Math.PI * 2;
     scene.add(mesh(new THREE.ConeGeometry(0.35, 1.2, 5), mat('#ff5a1a', { emissive: '#ff3a0a', emissiveIntensity: 0.8 }), x + Math.cos(a) * 2.4, 0.5, z + Math.sin(a) * 2.4));
   }
-  const light = new THREE.PointLight('#ff6a2a', 18, 12, 1.6);
-  light.position.set(x, 4, z);
-  scene.add(light);
+  glowPool(scene, x, z, '#ff6a2a', 7); // light from the landmark on the ground
 }
 
 // ---- figures --------------------------------------------------------------------------
