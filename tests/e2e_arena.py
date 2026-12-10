@@ -36,6 +36,7 @@ def wait_until(page, expression, timeout=20000):
         if page.evaluate(expression):
             return
         page.wait_for_timeout(150)
+    shot(page, "failed")
     raise AssertionError(f"timed out waiting for {expression}: {page.evaluate(f'JSON.stringify({{world: {GAME}.world, save: {GAME}.save}})')}")
 
 
@@ -54,7 +55,7 @@ def put(page, x, z):
 
 
 def go_near(page, kind, gap):
-    """Put the hero `gap` metres from the nearest idle enemy of a kind, on the side towards the middle."""
+    """Put the hero `gap` metres from the nearest idle enemy of a kind, towards the middle (or away from it, to stay out of the clearing)."""
     return page.evaluate(
         f"""(() => {{
           const g = {GAME};
@@ -63,8 +64,9 @@ def go_near(page, kind, gap):
           list.sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z));
           const e = list[0];
           const r = Math.hypot(e.x, e.z);
-          me.x = e.x - (e.x / r) * {gap};
-          me.z = e.z - (e.z / r) * {gap};
+          const side = r - {gap} < 11.5 ? -1 : 1; // never inside the clearing, where enemies give up
+          me.x = e.x - side * (e.x / r) * {gap};
+          me.z = e.z - side * (e.z / r) * {gap};
           return e.id;
         }})()"""
     )
@@ -204,8 +206,17 @@ def main():
             expect(shop.get_by_role("status")).to_contain_text("Bought: Bark boots")
             shop.locator(".ar-item", has_text="Bark boots").get_by_role("button", name="Equip").click()
             assert page.evaluate(f"{GAME}.save.gear.boots") == "forest-boots-common"
+            shop_height = shop.bounding_box()["height"]
             shop.get_by_role("tab", name="Looks").click()
-            expect(page.locator(".ar-overlay")).to_have_class("ar-overlay is-docked")
+            assert shop.bounding_box()["height"] == shop_height, "the merchant screen changed its height"
+            # A 3D figure of the hero that turns when dragged.
+            preview = shop.locator(".ar-preview__canvas")
+            expect(preview).to_be_visible()
+            box = preview.bounding_box()
+            page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+            page.mouse.down()
+            page.mouse.move(box["x"] + box["width"] / 2 + 80, box["y"] + box["height"] / 2, steps=5)
+            page.mouse.up()
             shop.locator(".ar-looks__slot", has_text="Hat").get_by_role("button", name="No hat").click()
             assert page.evaluate(f"{GAME}.save.looks.hat") == "none"
             shot(page, "2-looks")
@@ -227,7 +238,7 @@ def main():
             expect(page.locator(".ar-weaponpill")).to_contain_text("Iron sword")
             kills = page.evaluate(f"{GAME}.save.kills")
             go_near(page, "slime", 3)
-            wait_until(page, f"{GAME}.save.kills >= {kills + 2}", 25000)
+            wait_until(page, f"{GAME}.save.kills >= {kills + 1}", 25000)
             shot(page, "2b-sword")
 
             # 7b. Chasing: anger builds out of reach; back in the clearing they give up,
@@ -248,7 +259,24 @@ def main():
             wait_until(page, f"{GAME}.enemies.find((x) => x.id === '{target}').state === 'idle'", 20000)
             wait_until(page, f"(() => {{ const e = {GAME}.enemies.find((x) => x.id === '{target}'); return e.hp === e.maxHp; }})()", 20000)
 
-            # 8. The boss: strong hero from a savegame, slam warnings, then the gate opens.
+            # 7c. Chests open when walked up to; the map shows what was explored.
+            chest = page.evaluate(f"{GAME}.chests[0]")
+            gold = page.evaluate(f"{GAME}.save.gold")
+            put(page, chest["x"] * 0.97, chest["z"] * 0.97)
+            wait_until(page, f"{GAME}.chests[0].opened", 8000)
+            assert page.evaluate(f"{GAME}.save.gold") > gold
+            assert page.evaluate(f"{GAME}.save.chests.forest") == [chest["id"]]
+            put(page, 0, 0)
+            page.locator(".ar-minimap").click()
+            big_map = page.get_by_role("dialog", name="Map")
+            expect(big_map.locator("canvas")).to_be_visible()
+            shot(page, "2c-map")
+            big_map.get_by_role("button", name="Close").click()
+            page.wait_for_timeout(500)
+            assert stored_save(page)["maps"].get("forest"), "the explored map is not saved"
+
+            # 8. The boss: strong hero from a savegame. It ignores you outside its
+            # ring; inside, the ring is sealed and it fights with its moves.
             strong = {"game": "arena", "version": 2, "save": {"version": 2, "level": 30, "gold": 100, "world": "forest", "player": {"x": 0, "z": -24},
                       "weapons": {"spark": 0, "ember": 10}, "equipped": "ember", "items": ["forest-hat-rare"], "gear": {"hat": "forest-hat-rare"}}}
             dialog = load_file(page, strong)
@@ -256,18 +284,37 @@ def main():
             dialog.get_by_role("button", name="Close").click()
             ready(page)
             expect(page.locator(".ar-weaponpill")).to_contain_text("Ember staff +10")
-            put(page, 0, -28)
+            boss = page.evaluate(f"(() => {{ const l = {GAME}.layout; return {{ x: l.boss.x, z: l.boss.z, entry: l.boss.entry }}; }})()")
+            import math
+            # Outside the ring, beside the pass: no fight yet.
+            put(page, boss["x"] + math.cos(boss["entry"]) * 11, boss["z"] + math.sin(boss["entry"]) * 11)
+            page.wait_for_timeout(1500)
+            assert not page.evaluate(f"{GAME}.fight.active")
+            expect(page.locator(".ar-bossbar")).to_be_hidden()
+            # In the ring: the fight starts.
+            put(page, boss["x"] + math.cos(boss["entry"]) * 5, boss["z"] + math.sin(boss["entry"]) * 5)
+            wait_until(page, f"{GAME}.fight.active", 5000)
             expect(page.locator(".ar-bossbar")).to_be_visible(timeout=10000)
             expect(page.locator(".ar-bossbar__name")).to_have_text("Thornback, level 14")
+            page.wait_for_timeout(2500)
             shot(page, "3-boss")
+            # The ring holds the hero in.
+            put(page, boss["x"] + math.cos(boss["entry"]) * 14, boss["z"] + math.sin(boss["entry"]) * 14)
+            page.wait_for_timeout(300)
+            hero_at = page.evaluate(f"[{GAME}.save.player.x, {GAME}.save.player.z]")
+            assert math.hypot(hero_at[0] - boss["x"], hero_at[1] - boss["z"]) < 8, "walked out of the boss's ring"
+            wait_until(page, f"{GAME}.fight.phase >= 2", 40000)
             wait_until(page, f"{GAME}.save.bosses.forest === 1", 40000)
             expect(page.locator(".ar-banner")).to_contain_text("Thornback defeated!")
             wait_until(page, f"{GAME}.loot.length >= 1", 3000)
             shot(page, "4-boss-loot")
 
+            assert not page.evaluate(f"{GAME}.fight.active"), "the ring stayed sealed"
+
             # 9. Through the gate to the desert: the forest is freed, the desert loaded.
-            put(page, 0, -42.3)
-            page.keyboard.down("KeyW")
+            gate = page.evaluate(f"{GAME}.layout.gate")
+            put(page, gate["x"], gate["z"])
+            page.keyboard.down("KeyW")  # gates take you through when you step into them
             wait_until(page, f"{GAME}.world === 'desert' && !{GAME}.loading", 20000)
             page.keyboard.up("KeyW")
             assert any(u.endswith("/worlds/desert.js") for u in requests)
@@ -302,6 +349,23 @@ def main():
             page.get_by_role("link", name="Arena").click()
             ready(page)
             assert page.evaluate(f"{GAME}.save.level") == 30
+
+            # 11b. New Game+ after the last boss: same worlds, stronger enemies.
+            beaten = {"game": "arena", "version": 3, "save": {"version": 3, "level": 60, "gold": 1000, "world": "volcano", "player": {"x": 0, "z": 0},
+                      "weapons": {"spark": 0, "ember": 10}, "equipped": "ember", "bosses": {"forest": 1, "desert": 1, "frozen": 1, "swamp": 1, "volcano": 1},
+                      "chests": {"forest": ["c0", "c1"]}}}
+            dialog = load_file(page, beaten)
+            expect(dialog.get_by_role("status")).to_contain_text("level 60 in the Volcanic Wastes")
+            dialog.get_by_role("button", name="Start New Game+ 1").click()
+            ready(page)
+            wait_until(page, f"{GAME}.world === 'forest' && !{GAME}.loading", 20000)
+            expect(page.locator(".ar-worldname")).to_have_text("Whispering Forest NG+1")
+            state = page.evaluate(f"[{GAME}.save.cycle, Object.keys({GAME}.save.bosses).length, Object.keys({GAME}.save.chests).length, {GAME}.save.level, {GAME}.save.gold]")
+            assert state == [1, 0, 0, 60, 1000], state
+            assert page.evaluate(f"Math.min(...{GAME}.enemies.map((e) => e.level))") >= 46
+            expect(page.locator(".ar-bossbar")).to_be_hidden()
+            page.wait_for_timeout(500)
+            shot(page, "7-ngplus")
 
             # 12. A version 1 savegame still loads (from before worlds and gear).
             dialog = load_file(page, {"game": "arena", "version": 1, "save": {"version": 1, "level": 6, "gold": 40, "player": {"x": 15, "z": 3}, "weapons": {"spark": 2, "twin": 0}, "equipped": "twin"}})

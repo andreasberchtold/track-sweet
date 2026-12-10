@@ -2,9 +2,9 @@
 // spires and smoking vents, with embers rising. Ash hounds (fast), lava golems
 // (heavy) and fire imps that throw fire; the Magma Lord is the last boss.
 
-import { THREE, edgeRing, glow, ground, instanced, mat, mesh, particles, patch, scatter, seeded, setupScene, smooth, SAFE_RADIUS } from './common.js';
+import { THREE, edgeRing, glow, ground, instanced, mat, mesh, particles, patch, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid } from './common.js';
 
-export const look = { stone: '#4a4040', flame: '#ff7a2a' };
+export const look = { stone: '#4a4040', flame: '#ff7a2a', liquid: 'rgba(255, 106, 42, 0.85)' };
 
 const ember = (extra = {}) => new THREE.MeshStandardMaterial({ color: '#ff8a3a', emissive: '#ff5a1a', emissiveIntensity: 1, flatShading: true, ...extra });
 
@@ -46,9 +46,10 @@ export const boss = {
   height: 7,
   anim: 'stomp',
   model: () => lavaGolem(2.5, true),
+  kit: { moves: [{ type: 'slam', phase: 1 }, { type: 'charge', phase: 1 }, { type: 'burst', phase: 2, count: 14 }, { type: 'summon', phase: 2, count: 2 }, { type: 'nova', phase: 3 }], summon: 'imp', pool: { colour: '#ff6a2a', burn: 0.4 } },
 };
 
-export function build(scene) {
+export function build(scene, layout) {
   const sun = setupScene(scene, { sky: '#4a1d14', fogColor: '#5a2416', fog: [20, 58], hemi: ['#ffc09a', '#3a2a2a', 1.9], sun: ['#ffd0a0', 2.4], sunDir: [8, 18, 14] });
   const rng = seeded(51);
   const basalt = new THREE.Color('#3d3636');
@@ -68,18 +69,19 @@ export function build(scene) {
     { hills: 3 },
   );
 
-  const obstacles = [];
-  const avoid = [{ x: 0, z: -36, r: 11 }, { x: 0, z: -44.5, r: 4 }];
+  const { obstacles, liquids } = buildTerrain(scene, layout, { cliff: '#221d22', shape: 'spire', river: { colour: '#ff5a1a', shore: '#151212', glow: true }, bridge: '#3a3434' }, rng);
+  if (layout.landmark) emberCrater(scene, layout.landmark);
+  const avoid = decorAvoid(layout);
   // Lava pools: glowing discs you walk around, with a dark rim.
-  const pools = scatter(rng, 16, { obstacles, avoid, size: [1.4, 2.6], radius: 1, spacing: 3 });
+  const pools = scatter(rng, 26, { obstacles, avoid, size: [1.4, 2.6], radius: 1, spacing: 3 });
   const lavaMat = ember({ emissiveIntensity: 1.2, roughness: 0.6 });
   instanced(scene, new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2), lavaMat, pools, (p) => ({ y: 0.05, scale: [p.size, 1, p.size * (0.8 + p.tilt * 0.4)] }), { shadow: false });
   instanced(scene, new THREE.TorusGeometry(1, 0.12, 4, 20).rotateX(Math.PI / 2), mat('#1a1616'), pools, (p) => ({ y: 0.06, scale: [p.size, 1, p.size * (0.8 + p.tilt * 0.4)] }), { shadow: false });
   // Obsidian spires.
-  const spires = scatter(rng, 40, { obstacles, avoid, size: [0.7, 1.6], radius: 0.55 });
+  const spires = scatter(rng, 70, { obstacles, avoid, size: [0.7, 1.6], radius: 0.55 });
   instanced(scene, new THREE.ConeGeometry(0.6, 2.6, 5).translate(0, 1.3, 0), mat('#1e1a22', { roughness: 0.3, metalness: 0.2 }), spires, (s) => ({ scale: [s.size, s.size * (0.8 + s.tilt), s.size], rot: [(s.shade - 0.5) * 0.3, s.turn, (s.tilt - 0.5) * 0.3] }));
   // Vents: a black cone with a glowing mouth.
-  const vents = scatter(rng, 12, { obstacles, avoid, size: [0.9, 1.3], radius: 0.8 });
+  const vents = scatter(rng, 20, { obstacles, avoid, size: [0.9, 1.3], radius: 0.8 });
   instanced(scene, new THREE.CylinderGeometry(0.35, 0.9, 0.8, 7).translate(0, 0.4, 0), mat('#241f1f'), vents, () => ({}));
   instanced(scene, new THREE.CircleGeometry(0.34, 10).rotateX(-Math.PI / 2), glow('#ffb347'), vents, (v) => ({ y: 0.81 * v.size }), { shadow: false });
   // Black mountains beyond the edge.
@@ -102,8 +104,26 @@ export function build(scene) {
       t += dt;
       embers.update(dt, hero.x, hero.z);
       lavaMat.emissiveIntensity = 1.05 + Math.sin(t * 1.7) * 0.2;
+      for (const m of liquids) m.emissiveIntensity = 1 + Math.sin(t * 1.3) * 0.25;
     },
   };
+}
+
+/** The landmark: a small crater, glowing inside, with sparks rising. */
+function emberCrater(scene, { x, z }) {
+  const rock = mat('#2a2222', { roughness: 0.9 });
+  const cone = mesh(new THREE.CylinderGeometry(1.3, 3.2, 3, 10, 1, true).translate(0, 1.5, 0), rock, x, 0, z);
+  cone.material.side = THREE.DoubleSide;
+  cone.castShadow = true;
+  scene.add(cone);
+  scene.add(mesh(new THREE.CircleGeometry(1.25, 16).rotateX(-Math.PI / 2), glow('#ff7a2a'), x, 2.6, z));
+  for (let i = 0; i < 7; i += 1) {
+    const a = (i / 7) * Math.PI * 2;
+    scene.add(mesh(new THREE.ConeGeometry(0.35, 1.2, 5), mat('#ff5a1a', { emissive: '#ff3a0a', emissiveIntensity: 0.8 }), x + Math.cos(a) * 2.4, 0.5, z + Math.sin(a) * 2.4));
+  }
+  const light = new THREE.PointLight('#ff6a2a', 18, 12, 1.6);
+  light.position.set(x, 4, z);
+  scene.add(light);
 }
 
 // ---- figures --------------------------------------------------------------------------

@@ -386,3 +386,22 @@ export function bolt(color = '#9d8cff', size = 1) {
   );
   return group;
 }
+
+/** A treasure chest: wooden box with gold bands; a gold glint above while it is closed. */
+export function chestModel() {
+  const group = new THREE.Group();
+  const wood = mat('#7a4a28');
+  const gold = mat('#e2b347', { metalness: 0.5, roughness: 0.35 });
+  group.add(mesh(new THREE.BoxGeometry(1.1, 0.55, 0.7), wood, 0, 0.28, 0));
+  for (const x of [-0.4, 0.4]) group.add(mesh(new THREE.BoxGeometry(0.08, 0.57, 0.72), gold, x, 0.28, 0));
+  const lid = new THREE.Group();
+  lid.position.set(0, 0.55, -0.35); // hinged at the back
+  const top = mesh(new THREE.CylinderGeometry(0.35, 0.35, 1.1, 10, 1, false, 0, Math.PI), wood, 0, 0, 0.35);
+  top.rotation.z = Math.PI / 2;
+  lid.add(top, mesh(new THREE.BoxGeometry(0.16, 0.12, 0.08), gold, 0, 0.02, 0.72));
+  group.add(lid);
+  const glint = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), new THREE.MeshBasicMaterial({ color: '#ffe38a' }));
+  glint.position.y = 1.5;
+  group.add(glint);
+  return { group, lid, glint };
+}

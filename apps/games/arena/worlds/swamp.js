@@ -3,9 +3,9 @@
 // Skeletons, bog lurkers (heavy) and ghosts that throw cold fire; the Bog
 // Lich guards the gate to the volcano.
 
-import { THREE, edgeRing, glow, ground, instanced, mat, mesh, particles, patch, scatter, seeded, setupScene, smooth, SAFE_RADIUS } from './common.js';
+import { THREE, edgeRing, glow, ground, instanced, mat, mesh, particles, patch, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid } from './common.js';
 
-export const look = { stone: '#5f6a66', flame: '#7dffb0' };
+export const look = { stone: '#5f6a66', flame: '#7dffb0', liquid: 'rgba(70, 120, 95, 0.85)' };
 
 export const kinds = {
   skeleton: { name: 'Skeleton', hp: 24, damage: 6, speed: 2.9, radius: 0.55, aggro: 5.5, leash: 15, hitEvery: 1, xp: 4, gold: 3, height: 2, anim: 'shamble', model: () => skeleton() },
@@ -44,11 +44,11 @@ export const boss = {
   gold: 6,
   height: 5.4,
   anim: 'float',
-  ranged: { range: 9, every: 1.8, speed: 9, colour: '#7dffb0', size: 0.4 },
   model: () => lich(),
+  kit: { moves: [{ type: 'volley', phase: 1 }, { type: 'teleport', phase: 1 }, { type: 'summon', phase: 2, count: 3 }, { type: 'burst', phase: 2, count: 12 }, { type: 'nova', phase: 3 }], summon: 'skeleton', pool: { colour: '#7dffb0', burn: 0.3 } },
 };
 
-export function build(scene) {
+export function build(scene, layout) {
   const sun = setupScene(scene, { sky: '#1c2230', fogColor: '#253530', fog: [12, 42], hemi: ['#7a8cb0', '#1e2a1e', 1.05], sun: ['#a8c0ff', 1.05], sunDir: [-14, 20, -6] });
   const rng = seeded(41);
   const mud = new THREE.Color('#3a3a2a');
@@ -69,22 +69,23 @@ export function build(scene) {
     { hills: 1.2 },
   );
 
-  const obstacles = [];
-  const avoid = [{ x: 0, z: -36, r: 11 }, { x: 0, z: -44.5, r: 4 }];
+  const { obstacles } = buildTerrain(scene, layout, { cliff: '#4b4a44', cap: '#34482d', shape: 'rock', river: { colour: '#3f7a5c', shore: '#1d2219', rough: 0.25 }, bridge: '#4a3a2c' }, rng);
+  if (layout.landmark) ruinedTower(scene, layout.landmark);
+  const avoid = decorAvoid(layout);
   // Dead trees: a crooked trunk and two bare branches.
-  const trees = scatter(rng, 50, { obstacles, avoid, size: [0.9, 1.6], radius: 0.35 });
+  const trees = scatter(rng, 85, { obstacles, avoid, size: [0.9, 1.6], radius: 0.35 });
   const all = [...trees, ...edgeRing(rng, 80, 1.5, 6, [1.2, 2])];
   const bark = mat('#4a4038');
   instanced(scene, new THREE.CylinderGeometry(0.12, 0.3, 3, 5).translate(0, 1.5, 0), bark, all, (t) => ({ rot: [(t.tilt - 0.5) * 0.25, t.turn, (t.shade - 0.5) * 0.25] }));
   instanced(scene, new THREE.CylinderGeometry(0.04, 0.09, 1.4, 4).translate(0, 0.7, 0), bark, all.flatMap((t) => [{ ...t, b: 1 }, { ...t, b: -1 }]), (t) => ({ y: (1.8 + t.b * 0.3) * t.size, rot: [0, t.turn, t.b * 0.9] }));
   // Glowing mushrooms in clusters.
-  const spots = scatter(rng, 40, { obstacles, avoid, size: [0.7, 1.3], radius: 0.3, solid: false });
+  const spots = scatter(rng, 70, { obstacles, avoid, size: [0.7, 1.3], radius: 0.3, solid: false });
   const shrooms = spots.flatMap((s) => [0, 1, 2].map((k) => ({ ...s, k, x: s.x + Math.cos(s.turn + k * 2) * 0.35, z: s.z + Math.sin(s.turn + k * 2) * 0.35 })));
   instanced(scene, new THREE.CylinderGeometry(0.04, 0.05, 0.35, 5).translate(0, 0.17, 0), mat('#d8d4c0'), shrooms, (m) => ({ scale: [m.size, m.size * (1 - m.k * 0.2), m.size] }), { shadow: false });
   const caps = [new THREE.Color('#5dffc8'), new THREE.Color('#b77bff'), new THREE.Color('#7df0ff')];
   instanced(scene, new THREE.SphereGeometry(0.16, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffffff' }), shrooms, (m) => ({ y: 0.34 * m.size * (1 - m.k * 0.2), scale: [m.size, m.size * 0.7, m.size], colour: caps[Math.floor(m.shade * 3)] }), { shadow: false });
   // Reeds.
-  const reeds = scatter(rng, 60, { obstacles, avoid, size: [0.6, 1.2], radius: 0.2, solid: false, spacing: 0.5 });
+  const reeds = scatter(rng, 100, { obstacles, avoid, size: [0.6, 1.2], radius: 0.2, solid: false, spacing: 0.5 });
   instanced(scene, new THREE.ConeGeometry(0.03, 1.2, 3).translate(0, 0.6, 0), mat('#6a7a3a'), reeds.flatMap((r) => [0, 1, 2, 3].map((k) => ({ ...r, x: r.x + (k % 2) * 0.15, z: r.z + Math.floor(k / 2) * 0.15, k }))), (r) => ({ rot: [(r.k - 1.5) * 0.12, 0, (r.tilt - 0.5) * 0.3] }), { shadow: false });
   // Lanterns around the clearing.
   for (let i = 0; i < 6; i += 1) {
@@ -102,6 +103,29 @@ export function build(scene) {
 
   const flies = particles(scene, { count: 140, colour: '#d8ff7a', size: 0.22, fall: 0.15, drift: 1.2, opacity: 1, additive: true, height: 4 });
   return { sun, obstacles, heroLight: '#cfe0ff', update: (dt, hero) => flies.update(dt, hero.x, hero.z) };
+}
+
+/** The landmark: a ruined, crooked tower with a green light in its window. */
+function ruinedTower(scene, { x, z }) {
+  const stone = mat('#5a5850', { roughness: 0.95 });
+  const tower = mesh(new THREE.CylinderGeometry(1.9, 2.3, 6, 10).translate(0, 3, 0), stone, x, 0, z);
+  tower.rotation.z = 0.06;
+  tower.castShadow = true;
+  scene.add(tower);
+  for (let i = 0; i < 10; i += 1) {
+    if (i % 3 === 2) continue; // broken teeth
+    const a = (i / 10) * Math.PI * 2;
+    const tooth = mesh(new THREE.BoxGeometry(0.7, 0.8 + (i % 2) * 0.5, 0.5), stone, x + Math.cos(a) * 1.75 + 0.36, 6.3, z + Math.sin(a) * 1.75);
+    tooth.rotation.y = -a;
+    scene.add(tooth);
+  }
+  const pane = mesh(new THREE.PlaneGeometry(0.6, 1.1), glow('#7dffb0'), x + Math.cos(0.6) * 2.12, 4.2, z + Math.sin(0.6) * 2.12);
+  pane.lookAt(x + Math.cos(0.6) * 5, 4.2, z + Math.sin(0.6) * 5);
+  scene.add(pane, mesh(new THREE.CylinderGeometry(2.5, 2.6, 0.5, 10), mat('#34482d'), x, 0.1, z));
+  for (let i = 0; i < 5; i += 1) scene.add(mesh(new THREE.DodecahedronGeometry(0.5 + (i % 2) * 0.3, 0), stone, x + Math.cos(i * 1.4) * 3.2, 0.3, z + Math.sin(i * 1.4) * 3.2));
+  const light = new THREE.PointLight('#7dffb0', 10, 10, 1.6);
+  light.position.set(x + Math.cos(0.6) * 3, 4, z + Math.sin(0.6) * 3);
+  scene.add(light);
 }
 
 // ---- figures --------------------------------------------------------------------------

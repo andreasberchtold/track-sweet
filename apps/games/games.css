@@ -971,6 +971,35 @@ body.gm-fullscreen .pa-toasts {
   flex: none;
   border-radius: 50%;
   border: 1px solid var(--ar-line);
+  pointer-events: auto;
+  cursor: zoom-in;
+}
+
+.ar-minimap:focus-visible {
+  outline: 2px solid #b3a4ff;
+  outline-offset: 2px;
+}
+
+/* The big map: the whole world as far as it is explored. */
+.ar-mappanel {
+  width: auto;
+  max-width: calc(100% - 24px);
+  align-items: center;
+}
+
+.ar-bigmap {
+  display: block;
+  margin: 4px auto 0;
+  border-radius: 50%;
+}
+
+.ar-settings__ngplus {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid rgb(255 210 90 / 0.35);
+  background: rgb(255 210 90 / 0.07);
 }
 
 .ar-herobtn__icon {
@@ -1082,16 +1111,6 @@ body.gm-fullscreen .pa-toasts {
   margin-top: 4px;
   font-size: 0.85rem;
   color: var(--ar-ink-2);
-}
-
-/* The looks panel sits low so the hero stays visible above it. */
-.ar-overlay.is-docked {
-  place-items: end center;
-  background: linear-gradient(transparent 40%, rgb(12 10 22 / 0.55));
-}
-
-.ar-panel--docked {
-  max-height: 56%;
 }
 
 .ar-tabs {
@@ -1924,9 +1943,6 @@ body.gm-fullscreen .pa-toasts {
   grid-template-rows: auto minmax(0, 1fr);
 }
 
-.ar-panel--docked.ar-shop {
-  height: 56%;
-}
 
 .ar-panel__body {
   display: grid;
@@ -2006,4 +2022,36 @@ body.gm-fullscreen .pa-toasts {
   .ar-forge__table td.is-bumped .ar-forge__val {
     animation: none;
   }
+}
+
+/* The merchant's 3D figure: drag to turn it. */
+.ar-preview {
+  position: relative;
+  height: 210px;
+  flex: none;
+  border-radius: 16px;
+  background: radial-gradient(circle at 50% 70%, rgb(143 123 255 / 0.28), rgb(255 255 255 / 0.03) 70%);
+  overflow: hidden;
+}
+
+.ar-preview::after {
+  content: 'Drag to turn';
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  font-size: 0.72rem;
+  color: var(--ar-ink-2);
+  pointer-events: none;
+}
+
+.ar-preview__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+
+.ar-preview__canvas:active {
+  cursor: grabbing;
 }

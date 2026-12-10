@@ -306,7 +306,13 @@ Worlds. Five worlds, each with its own look, light, enemies and boss:
 | Volcanic Wastes | 37 to 45 | ash hounds, lava golems, fire imps (shoot) | The Magma Lord |
 
 Every world has a safe clearing in the middle and three rings of camps
-that get harder outwards. Enemies wait in their camp and only fight when
+that get harder outwards. The ground is broken up by cliff ridges you walk
+around, big rocks, a river (a dry canyon in the desert, lava in the
+volcano) with one bridge that ends in a lake, and a landmark (an ancient
+oak, a stepped temple, a heart of ice, a ruined tower, a glowing crater).
+Six treasure chests per world are tucked behind ridges, next to the
+landmark, by the lake and on the far bank of the river; walk up to one to
+open it (a rare or epic item and gold). Enemies wait in their camp and only fight when
 you come close or hit them (the whole camp wakes up). Their level is
 coloured by how they compare to you (grey easy, white even, orange hard,
 red deadly). Some enemies shoot: their shots fly straight, so moving dodges
@@ -330,13 +336,30 @@ once it is back at its camp. Defeated enemies come back after 45 seconds
 (bosses after 2 minutes), once you are a few steps away; a quiet "↻ 32 s"
 at the camp shows when.
 
-The boss of each world waits at the north edge in a ring of standing
-stones, in front of the gate to the next world. Bosses slam the ground: a
-red circle fills where you stand, step out before it is full. Beating a
-boss for the first time opens the gate. The forest's clearing has a stone
-circle with a gate to every world (lit once opened), and every other world
-has a gate home in its clearing. The map in the corner shows camps,
-gates, the boss and the merchant.
+The boss of each world waits on a plateau at the edge, ringed by cliffs
+with one pass in from the side, in front of the gate to the next world.
+It ignores you until you step into its ring of standing stones; then the
+ring is sealed (a glowing wall) until one of you falls. Every boss has its
+own set of moves, each shown before it lands so it can be dodged: slams
+(a red circle fills, step out), novas around the boss, charges along a
+marked strip (a boss that charges into nothing is dazed for a moment and
+takes 50 % more damage), bursts and volleys of shots, minions it calls,
+teleports, and pools that slow or burn. At two thirds and one third of its
+health it gets faster, calls help and uses more moves. Beating a boss for
+the first time opens the gate. The forest's clearing has a stone circle
+with a gate to every world (lit once opened), and every other world has a
+gate home in its clearing.
+
+Map: the corner shows about 30 m around the hero; tap it (or M) for the
+whole world. Only what you have walked near is shown, saved per world:
+cliffs, water, the bridge, camps, chests not yet opened, gates and the
+boss.
+
+New Game+: after beating the last boss, start the same five worlds again
+(offered right away, or later in the settings). Every enemy and boss is
+45 levels stronger per round, their gear is stronger ("NG+1", stats ×1.8,
+more each round), and bosses and chests come back. Level, gold, weapons
+and equipment are kept.
 
 Hero screen ("Hero", or I). Gameplay only, in two tabs; ✕, Esc or a tap
 beside it closes it (the same for the merchant and the settings). The
@@ -372,12 +395,13 @@ colour; walk close to pick it up), bosses always drop a rare or epic piece
 and sometimes their legendary (more likely each time it does not come). A
 second copy of something you own is sold on the spot. The merchant in the
 forest clearing (E, or the button when you stand next to him) sells common
-and rare gear from every world you have opened, and under "Looks" lets any
-item you own lend its look to a slot (or no hat at all), whatever you wear
-for the stats.
+and rare gear from every world you have opened (of the current New Game+
+round), and under "Looks" lets any item you own lend its look to a slot (or
+no hat at all), whatever you wear for the stats, with a 3D figure of the
+hero to turn by dragging.
 
-Settings (⚙, or Esc). Nothing that changes the game: sound effects, the
-map, full screen, savegames (export, load, reset) and leaving. At zero
+Settings (⚙, or Esc). Sound effects, the map, full screen, savegames
+(export, load, reset), New Game+ once it is open, and leaving. At zero
 health you wake up in the clearing of the world you are in; nothing is lost.
 
 Saving: position, world and progress are saved when leaving the game, when
@@ -386,16 +410,21 @@ seconds while moving (collection `plays`, id `arena-save`; the sound and
 map settings are app settings, so a reset keeps them). "Export savegame"
 writes a JSON file with everything and "Load savegame" jumps to the point in
 such a file, for example to test a later world. Saves are checked on
-loading (`save.js`), so older saves (version 1, before worlds and gear) and
-hand-edited files load safely.
+loading (`save.js`), so older saves (versions 1 and 2, before worlds, gear,
+chests and New Game+) and hand-edited files load safely.
 
 How it is built: plain shapes in code, no model or sound files. Rules
 without 3D (all tested in Node): `logic.js` (levels, enemies, camps,
 targets), `stats.js` (the hero's numbers from level, gear and staff),
-`weapons.js`, `gear.js` (the item catalog, drops, prices), `save.js`,
-`worlds/index.js` (the list of worlds and where gates are). 3D:
-`models.js` (the hero and its looks, effects), `worlds/common.js` (ground,
-instanced decorations, particles, gates, the boss arena, the merchant) and
+`weapons.js`, `gear.js` (the item catalog, drops, prices, New Game+
+items), `save.js`, `layout.js` (each world's cliffs, river, rocks,
+landmark, chests and boss plateau, seeded and checked to be reachable),
+`worlds/index.js` (the list of worlds and where gates are). The boss fights
+are in `bossfight.js` (moves, phases, warnings, the sealed ring). 3D:
+`models.js` (the hero and its looks, effects, chests), `preview.js` (the
+turnable hero figure), `worlds/common.js` (ground, the terrain from the
+layout, instanced decorations, particles, gates, the boss arena, the
+merchant) and
 one file per world (`worlds/forest.js`, ...) with its scene, enemy figures
 and boss. Screens: `herosheet.js`, `shop.js`, `settings.js` (shared pieces
 in `ui.js`). Also
@@ -403,14 +432,15 @@ in `ui.js`). Also
 `game.js` (the loop). Only the world you are in is loaded: its file is
 imported when you travel there and the previous world's scene is freed.
 Trees, rocks and the like are instanced meshes (one draw call per kind), and
-enemies far away are neither updated nor drawn; a world needs about 50 to
-150 draw calls. The start screen only loads `summary.js`, so the 3D engine
+enemies far away are neither updated nor drawn; a world needs about 100 to
+220 draw calls. The start screen only loads `summary.js`, so the 3D engine
 (about 700 KB) is loaded when the game is opened. three.js r170 is in
 `apps/games/lib/three/`; to update it, replace `three.module.min.js` with
 the file of the same name from a newer release's `build/` folder.
 
 To add a world: copy a world file, give it its own `look`, `kinds`,
-`zoneKinds`, `boss` and `build(scene)`, add it to `WORLDS` in
+`zoneKinds`, `boss` (with its `kit` of moves) and `build(scene, layout)`,
+add it to `WORLDS` in
 `worlds/index.js` and its items to `TABLE` in `gear.js`.
 
 To add a game: create `apps/games/<id>/game.js` exporting

@@ -3,26 +3,25 @@
 // own can lend its look to a slot, whatever you wear for its stats).
 
 import { h, mount } from '../../../core/dom.js';
-import { ITEMS, RARITIES, SLOTS, SLOT_NAMES, STATS, compareItem, price, shopStock } from './gear.js';
+import { RARITIES, SLOTS, SLOT_NAMES, STATS, compareItem, price, shopStock, item as getItem } from './gear.js';
 import { WORLDS, unlockedWorlds } from './worlds/index.js';
 import { lookColour, slotIcon } from './icons.js';
 import { WEAPONS } from './weapons.js';
+import { createPreview } from './preview.js';
 import { panelHead, tabs } from './ui.js';
 
-/** ctx: { save, actions: { close, buy(id, price) -> bool, setLook(slot, id|null|'none'), equip(slot, id), preview(on) } } */
+/** ctx: { save, actions: { close, buy(id, price) -> bool, buyWeapon(id, price) -> bool, setLook(slot, id|null|'none'), equip(slot, id), look() -> current look } } */
 export function renderShop(container, ctx) {
   const { save, actions } = ctx;
   let tab = 'buy';
   let message = null;
 
   function draw() {
-    actions.preview?.(tab === 'looks');
-    container.classList.toggle('is-docked', tab === 'looks');
     mount(
       container,
       h(
         'div',
-        { class: `ar-panel ar-panel--wide ar-shop${tab === 'looks' ? ' ar-panel--docked' : ''}`, role: 'dialog', 'aria-label': 'Merchant' },
+        { class: 'ar-panel ar-panel--wide ar-shop', role: 'dialog', 'aria-label': 'Merchant' },
         panelHead({
           title: 'Merchant',
           meta: tab === 'buy' ? 'Gear from every world you have opened, and a sword.' : 'Wear one item, show another. Looks cost nothing.',
@@ -38,6 +37,10 @@ export function renderShop(container, ctx) {
           (t) => {
             tab = t;
             message = null;
+            if (t !== 'looks') {
+              preview?.dispose();
+              preview = null;
+            }
             draw();
           },
           'Merchant',
@@ -49,14 +52,14 @@ export function renderShop(container, ctx) {
   }
 
   function close() {
-    actions.preview?.(false);
-    container.classList.remove('is-docked');
+    preview?.dispose();
+    preview = null;
     actions.close();
   }
 
   function buyList() {
     const open = unlockedWorlds(save.bosses);
-    const stock = shopStock(open);
+    const stock = shopStock(open, save.cycle ?? 0);
     const groups = WORLDS.filter((w) => open.includes(w.id)).map((w) =>
       h(
         'section',
@@ -66,9 +69,9 @@ export function renderShop(container, ctx) {
           'ul',
           { class: 'ar-list' },
           stock
-            .filter((id) => ITEMS[id].world === w.id)
+            .filter((id) => getItem(id).world === w.id)
             .map((id) => {
-              const item = ITEMS[id];
+              const item = getItem(id);
               const r = RARITIES[item.rarity];
               const cost = price(id);
               const owned = save.items.includes(id);
@@ -153,12 +156,21 @@ export function renderShop(container, ctx) {
     );
   }
 
+  // The 3D figure lives across redraws (its canvas keeps its WebGL context when moved).
+  let preview = null;
+  function figure() {
+    preview ??= createPreview();
+    preview.update(actions.look(), save.equipped, WEAPONS[save.equipped].color);
+    return preview.element;
+  }
+
   function looks() {
     return h(
       'div',
       { class: 'ar-looks' },
+      figure(),
       SLOTS.map((slot) => {
-        const owned = save.items.filter((id) => ITEMS[id].slot === slot);
+        const owned = save.items.filter((id) => getItem(id).slot === slot);
         const chosen = save.looks[slot] ?? null;
         const option = (value, label, icon) =>
           h(
@@ -182,9 +194,9 @@ export function renderShop(container, ctx) {
           h(
             'div',
             { class: 'ar-looks__options' },
-            option(null, 'As equipped', slotIcon(slot, lookColour(ITEMS[save.gear[slot]]) ?? '#6a6480', ITEMS[save.gear[slot]]?.look.trim, 26)),
+            option(null, 'As equipped', slotIcon(slot, lookColour(getItem(save.gear[slot])) ?? '#6a6480', getItem(save.gear[slot])?.look.trim, 26)),
             slot === 'hat' && option('none', 'No hat', slotIcon('empty', undefined, undefined, 26)),
-            owned.map((id) => option(id, ITEMS[id].name, slotIcon(slot, lookColour(ITEMS[id]), ITEMS[id].look.trim, 26))),
+            owned.map((id) => option(id, getItem(id).name, slotIcon(slot, lookColour(getItem(id)), getItem(id).look.trim, 26))),
           ),
           owned.length ? null : h('p', { class: 'ar-panel__note' }, `Find or buy ${SLOT_NAMES[slot].toLowerCase()}s to unlock their looks.`),
         );
@@ -193,5 +205,8 @@ export function renderShop(container, ctx) {
   }
 
   draw();
+  return () => {
+    preview?.dispose();
+    preview = null;
+  };
 }
-

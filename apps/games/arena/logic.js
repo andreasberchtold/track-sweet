@@ -4,7 +4,7 @@
 // Times are in seconds. The world is a circle: a safe clearing in the middle,
 // then rings of camps that get harder further out.
 
-export const WORLD_RADIUS = 48;
+export const WORLD_RADIUS = 64; // the playable circle
 export const SAFE_RADIUS = 10; // no enemies in the clearing
 export const PLAYER_RADIUS = 0.45;
 export const ATTACK_RANGE = 9;
@@ -25,7 +25,7 @@ export function seeded(seed) {
 
 // ---- the hero -----------------------------------------------------------------
 
-export const MAX_LEVEL = 50;
+export const MAX_LEVEL = 150; // New Game+ keeps going
 
 /** Experience needed to go from `level` to the next one. */
 export function xpToNext(level) {
@@ -65,7 +65,6 @@ export function bossStats(kind, level) {
   return { ...s, hp, maxHp: hp, damage: Math.round(s.damage * 1.6), slamDamage: Math.round(s.damage * 2.6), boss: true };
 }
 
-export const SLAM = { every: 5, warn: 1.3, radius: 3.2 }; // seconds between slams, seconds of warning, metres
 
 // ---- chasing ------------------------------------------------------------------------
 //

@@ -73,3 +73,21 @@ export function upgradePreview(save, weapon) {
   rows.push({ label: 'Damage per second', now: Math.round(damagePerSecond(a)), next: Math.round(damagePerSecond(b)) });
   return rows;
 }
+
+/** A weapon's numbers as they are now (for a fully upgraded weapon): [{ label, value }]. */
+export function weaponNumbers(save, weapon) {
+  const s = heroStats(save, { equipped: weapon });
+  const rows = [
+    { label: 'Damage per hit', value: s.hit },
+    { label: 'Attacks per second', value: s.attacksPerSecond.toFixed(2) },
+  ];
+  if (s.targets > 1) rows.push({ label: s.melee ? 'Enemies hit per swing' : 'Enemies hit at once', value: s.targets });
+  if (s.splash) {
+    rows.push({ label: s.melee ? 'Shockwave radius' : 'Splash radius', value: `${s.splash.radius.toFixed(2)} m` });
+    rows.push({ label: s.melee ? 'Shockwave damage' : 'Splash damage', value: Math.round(s.hit * s.splash.share) });
+  }
+  if (s.chains) rows.push({ label: 'Lightning jumps', value: s.chains });
+  if (s.block) rows.push({ label: 'Damage blocked', value: pct(s.block) });
+  rows.push({ label: 'Damage per second', value: Math.round(damagePerSecond(s)) });
+  return rows;
+}

@@ -3,7 +3,7 @@
 // middle, boars further out, golems at the edge; Thornback, a giant boar,
 // guards the gate to the desert.
 
-import { THREE, edgeRing, ground, instanced, mat, mesh, patch, pines, scatter, seeded, setupScene, smooth, SAFE_RADIUS } from './common.js';
+import { THREE, edgeRing, ground, instanced, mat, mesh, patch, pines, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid, glow } from './common.js';
 
 export const look = { stone: '#8d8a96', flame: '#ffb347', particles: null };
 
@@ -30,9 +30,10 @@ export const boss = {
   height: 3.6,
   anim: 'trot',
   model: () => thornback(),
+  kit: { moves: [{ type: 'charge', phase: 1 }, { type: 'slam', phase: 1 }, { type: 'summon', phase: 2, count: 2 }, { type: 'nova', phase: 3 }], summon: 'slime', pool: null },
 };
 
-export function build(scene) {
+export function build(scene, layout) {
   const sun = setupScene(scene, { sky: '#a9cbe0', fog: [28, 60], hemi: ['#dceeff', '#4d5b33', 1.6], sun: ['#fff1d6', 2.4] });
   const rng = seeded(7);
   const grass = new THREE.Color('#6f9a4c');
@@ -49,10 +50,11 @@ export function build(scene) {
     return tmp;
   });
 
-  const obstacles = [];
-  const avoid = [{ x: 0, z: -36, r: 11 }, { x: 0, z: -44.5, r: 4 }];
-  const trees = scatter(rng, 60, { obstacles, avoid, size: [0.8, 1.5], radius: 0.4 });
-  const rocks = scatter(rng, 30, { obstacles, avoid, size: [0.6, 1.5], radius: 0.85 });
+  const { obstacles } = buildTerrain(scene, layout, { cliff: '#8a8794', cap: '#5f8f3f', shape: 'rock', river: { colour: '#4a9ac4', shore: '#7a6a48' }, bridge: '#7a5233' }, rng);
+  if (layout.landmark) elderOak(scene, layout.landmark);
+  const avoid = decorAvoid(layout);
+  const trees = scatter(rng, 110, { obstacles, avoid, size: [0.8, 1.5], radius: 0.4 });
+  const rocks = scatter(rng, 55, { obstacles, avoid, size: [0.6, 1.5], radius: 0.85 });
   const border = edgeRing(rng, 110);
   pines(scene, [...trees, ...border]);
   instanced(scene, new THREE.DodecahedronGeometry(1, 0), mat('#8d8a96', { roughness: 0.9 }), rocks, (r) => ({
@@ -61,6 +63,31 @@ export function build(scene) {
     rot: [r.tilt, r.turn, r.shade],
   }), { receive: true });
   return { sun, obstacles };
+}
+
+/** The landmark: an ancient oak, far bigger than anything else in the forest. */
+function elderOak(scene, { x, z }) {
+  const bark = mat('#5e4430');
+  const trunk = mesh(new THREE.CylinderGeometry(1.15, 1.8, 6.5, 9).translate(0, 3.25, 0), bark, x, 0, z);
+  trunk.castShadow = true;
+  scene.add(trunk);
+  for (let i = 0; i < 6; i += 1) {
+    const a = (i / 6) * Math.PI * 2 + 0.4;
+    const root = mesh(new THREE.ConeGeometry(0.55, 3, 5).rotateZ(Math.PI / 2).translate(1.4, 0.3, 0), bark, x, 0, z);
+    root.rotation.y = -a;
+    scene.add(root);
+  }
+  const leaves = [mat('#3f7d3a'), mat('#4f8f3e'), mat('#5a9a44')];
+  [[0, 8.4, 0, 4], [2.4, 7.4, 1.1, 3], [-2.3, 7.6, -0.8, 3.1], [0.6, 7.2, -2.5, 2.8], [-0.9, 7.3, 2.4, 2.7]].forEach(([dx, y, dz, r], i) => {
+    const crown = mesh(new THREE.IcosahedronGeometry(r, 1), leaves[i % 3], x + dx, y, z + dz);
+    crown.castShadow = true;
+    scene.add(crown);
+  });
+  // A ring of glowing mushrooms between the roots.
+  for (let i = 0; i < 9; i += 1) {
+    const a = (i / 9) * Math.PI * 2;
+    scene.add(mesh(new THREE.SphereGeometry(0.18, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), glow('#ffe39a'), x + Math.cos(a) * 3.2, 0.12, z + Math.sin(a) * 3.2));
+  }
 }
 
 // ---- figures --------------------------------------------------------------------------

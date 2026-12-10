@@ -7,9 +7,10 @@ import { panelHead } from './ui.js';
 /**
  * ctx: { message, settings: { sound, map }, fullscreen: { supported, active },
  * actions: { close, setSound(on), setMap(on), fullscreen(), exportSave(),
- * importSave(file), reset(), leave() } }
+ * importSave(file), reset(), leave(), newGamePlus() },
+ * newGamePlus: null or { round } when the last boss has been beaten this round }
  */
-export function renderSettings(container, { message, settings, fullscreen, actions }) {
+export function renderSettings(container, { message, settings, fullscreen, newGamePlus, actions }) {
   let resetArmed = false;
   const resetButton = h(
     'button',
@@ -57,6 +58,14 @@ export function renderSettings(container, { message, settings, fullscreen, actio
         message && h('p', { class: 'ar-message', role: 'status' }, message),
         h('div', { class: 'ar-settings__group' }, toggle('Sound effects', settings.sound, actions.setSound), toggle('Map in the corner', settings.map, actions.setMap)),
         fullscreen.supported && h('button', { class: 'ar-btn', type: 'button', onclick: actions.fullscreen }, fullscreen.active ? 'Leave full screen' : 'Full screen (hide the browser bars)'),
+        newGamePlus &&
+          h(
+            'div',
+            { class: 'ar-settings__ngplus' },
+            h('h3', { class: 'ar-panel__sub' }, 'New Game+'),
+            h('p', { class: 'ar-panel__note' }, `All five worlds again with enemies ${45 * newGamePlus.round} levels stronger and stronger gear. You keep your level, gold, weapons and equipment; bosses and chests come back.`),
+            h('button', { class: 'ar-btn ar-btn--primary', type: 'button', onclick: actions.newGamePlus }, `Start New Game+ ${newGamePlus.round}`),
+          ),
         h('h3', { class: 'ar-panel__sub' }, 'Savegames'),
         h('p', { class: 'ar-panel__note' }, 'Progress is saved on its own. A savegame file holds everything; load one to jump to that point, for example to try a later world.'),
         h(
@@ -68,7 +77,7 @@ export function renderSettings(container, { message, settings, fullscreen, actio
           resetButton,
         ),
         h('h3', { class: 'ar-panel__sub' }, 'Keys'),
-        h('p', { class: 'ar-panel__note' }, 'WASD or arrow keys to move. I: Hero. E: talk to the merchant. Esc: settings or back.'),
+        h('p', { class: 'ar-panel__note' }, 'WASD or arrow keys to move. I: Hero. M: map. E: talk to the merchant. Esc: settings or back.'),
         h('button', { class: 'ar-btn', type: 'button', onclick: actions.leave }, 'Leave to games'),
       ),
     ),

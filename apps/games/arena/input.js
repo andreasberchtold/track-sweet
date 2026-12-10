@@ -29,7 +29,7 @@ export function createInput({ surface, stickBase, stickKnob, onCommand }) {
 
   function onPointerDown(event) {
     if (pointer || event.button > 0) return;
-    if (event.target.closest('button, a, input, .ar-overlay')) return; // taps on buttons stay taps
+    if (event.target.closest('button, a, input, .ar-overlay, .ar-minimap')) return; // taps on buttons stay taps
     pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, dx: 0, dy: 0 };
     surface.setPointerCapture?.(event.pointerId);
     const box = surface.getBoundingClientRect();

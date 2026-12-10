@@ -2,10 +2,11 @@
 // loaded with the game; each world's scene, enemies and boss live in their own
 // module (./forest.js, ...) and are only loaded when the hero goes there.
 //
-// Every world: a safe clearing in the middle (the arrival point), three rings
-// of camps that get harder outwards, and a boss at the north edge who guards
-// the portal to the next world. The forest's clearing has a stone circle with
-// a gate to every world that has been opened, and the merchant.
+// Every world: a safe clearing in the middle (the arrival point) and three
+// bands of camps, harder outwards, in ground broken up by cliffs, a river
+// with a bridge, big rocks and a landmark (see layout.js). The boss waits on
+// its plateau at the edge and guards the gate to the next world. The forest's clearing has a stone circle with a
+// gate to every world that has been opened, and the merchant.
 
 export const WORLDS = [
   { id: 'forest', name: 'Whispering Forest', levels: [1, 12], boss: 'Thornback', bossLevel: 14, color: '#7fcf5a', load: () => import('./forest.js') },
@@ -15,7 +16,16 @@ export const WORLDS = [
   { id: 'volcano', name: 'Volcanic Wastes', levels: [37, 45], boss: 'The Magma Lord', bossLevel: 48, color: '#ff6a2a', load: () => import('./volcano.js') },
 ];
 
+import { worldLayout } from '../layout.js';
+
 export const WORLD_IDS = WORLDS.map((w) => w.id);
+
+const layouts = new Map();
+/** The cliffs, river, rocks, landmark, chests, boss and gate of a world (seeded, so always the same). */
+export function layoutFor(id) {
+  if (!layouts.has(id)) layouts.set(id, worldLayout(WORLD_IDS.indexOf(id) + 1));
+  return layouts.get(id);
+}
 
 export function worldInfo(id) {
   return WORLDS.find((w) => w.id === id) ?? WORLDS[0];
@@ -38,9 +48,7 @@ export function unlockedWorlds(bosses = {}) {
   return WORLD_IDS.filter((id) => isUnlocked(id, bosses));
 }
 
-// Places shared by all worlds.
-export const BOSS_HOME = { x: 0, z: -36 };
-export const NEXT_GATE = { x: 0, z: -44.5 }; // behind the boss
+// Places in the clearing, the same in every world.
 export const HOME_GATE = { x: 5.2, z: -2.6 }; // in the clearing of every world but the forest, off the path north
 export const MERCHANT = { x: -7.4, z: 0 }; // forest clearing, west (the camera looks from the south, so the hero stays in view)
 
@@ -52,15 +60,27 @@ export function forestGates() {
   });
 }
 
-/** The three rings of a world's camps, with level ranges from the world's range. */
+/** The three bands of a world's camps, with level ranges from the world's range. */
 export function worldZones(id, kinds, safeRadius) {
   const [lo, hi] = worldInfo(id).levels;
   const span = hi - lo;
   const a = lo + Math.round(span / 3);
   const b = lo + Math.round((2 * span) / 3);
   return [
-    { from: safeRadius + 2, to: 20, camps: 11, levels: [lo, a], kinds: kinds[0] },
-    { from: 20, to: 33, camps: 10, levels: [a + 1, b], kinds: kinds[1] },
-    { from: 33, to: 46, camps: 8, levels: [b + 1, hi], kinds: kinds[2] },
+    { from: safeRadius + 1.5, to: 31, camps: 16, levels: [lo, a], kinds: kinds[0] },
+    { from: 31, to: 43, camps: 14, levels: [a + 1, b], kinds: kinds[1] },
+    { from: 43, to: 62, camps: 13, levels: [b + 1, hi], kinds: kinds[2] },
+  ];
+}
+
+/** Places camps must keep away from: cliffs and water, the passes, chests, the boss's plateau and the gate. */
+export function campAvoid(layout) {
+  return [
+    ...layout.walls.map((w) => ({ x: w.x, z: w.z, r: w.r + 2.2 })),
+    ...layout.passes.map((p) => ({ x: p.x, z: p.z, r: p.r + 1.5 })),
+    ...layout.chests.map((c) => ({ x: c.x, z: c.z, r: 4 })),
+    { x: layout.boss.x, z: layout.boss.z, r: 13 },
+    { x: layout.gate.x, z: layout.gate.z, r: 5 },
+    { ...HOME_GATE, r: 4 },
   ];
 }

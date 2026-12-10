@@ -44,8 +44,8 @@ export function setupScene(scene, o) {
  * the world. colourAt(x, z, r, rng) returns a THREE.Color for each point.
  */
 export function ground(scene, rng, colourAt, { hills = 1, roughness = 1 } = {}) {
-  const size = 150;
-  const geo = new THREE.PlaneGeometry(size, size, 90, 90);
+  const size = 190;
+  const geo = new THREE.PlaneGeometry(size, size, 110, 110);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   const colours = [];
@@ -337,16 +337,22 @@ export function portalGate({ x, z, facing = 0, colour, stone = '#8d8a96', title,
   };
 }
 
-/** Standing stones and two fire bowls around a boss's home. Returns obstacles. */
-export function bossArena(scene, { x, z }, { stone = '#7d7a86', flame = '#ffb347' } = {}) {
+/**
+ * Standing stones around a boss's home, open towards the middle of the world
+ * (the way in) and outwards (to the gate), with two fire bowls at the way in.
+ * Returns obstacles.
+ */
+export function bossArena(scene, { x, z, angle }, { stone = '#7d7a86', flame = '#ffb347' } = {}, radius = 8) {
   const obstacles = [];
   const rock = mat(stone, { roughness: 0.95 });
   const geo = new THREE.BoxGeometry(0.9, 2.6, 0.6);
-  for (let i = 0; i < 10; i += 1) {
-    const a = (i / 10) * Math.PI * 2 + 0.31;
-    if (Math.abs(Math.sin(a)) > 0.9) continue; // openings north (to the gate) and south (from the clearing)
-    const sx = x + Math.cos(a) * 10;
-    const sz = z + Math.sin(a) * 10;
+  const n = 12;
+  for (let i = 0; i < n; i += 1) {
+    const a = angle + (i / n) * Math.PI * 2 + Math.PI / n;
+    const d = Math.abs(Math.atan2(Math.sin(a - angle), Math.cos(a - angle)));
+    if (d < 0.3 || d > Math.PI - 0.3) continue; // the two openings
+    const sx = x + Math.cos(a) * (radius + 0.6);
+    const sz = z + Math.sin(a) * (radius + 0.6);
     const m = mesh(geo, rock, sx, 1.2, sz);
     m.rotation.y = -a;
     m.rotation.z = (i % 3) * 0.06 - 0.06;
@@ -358,12 +364,139 @@ export function bossArena(scene, { x, z }, { stone = '#7d7a86', flame = '#ffb347
   const fireGeo = new THREE.ConeGeometry(0.32, 0.8, 6);
   const fire = glow(flame);
   for (const side of [-1, 1]) {
-    const bx = x + side * 4.5;
-    const bz = z + 7.5;
+    const a = angle + Math.PI + side * 0.42; // either side of the way in
+    const bx = x + Math.cos(a) * (radius + 1.4);
+    const bz = z + Math.sin(a) * (radius + 1.4);
     scene.add(mesh(new THREE.CylinderGeometry(0.15, 0.2, 1.1, 6), rock, bx, 0.55, bz), mesh(bowlGeo, rock, bx, 1.3, bz), mesh(fireGeo, fire, bx, 1.85, bz));
     obstacles.push({ x: bx, z: bz, r: 0.45 });
   }
   return obstacles;
+}
+
+/**
+ * The natural features of a world's layout (layout.js): cliff ridges, the
+ * boss's plateau, big rocks, the river with its bridge and the lake. Drawn
+ * instanced, a few draw calls for everything. theme per world:
+ * { cliff, cap (moss or snow on top, or null), shape: 'rock' | 'mesa' | 'spire',
+ *   river: { colour, shore, glow? }, lake: { colour, shore, glow? }, bridge }.
+ * Returns { obstacles, liquids: [materials] } (a world can animate them).
+ */
+export function buildTerrain(scene, layout, theme, rng) {
+  const cliffs = [...layout.ridges.flat(), ...layout.plateau, ...layout.rocks].map((w) => ({
+    x: w.x,
+    z: w.z,
+    r: w.r,
+    h: w.h,
+    rock: w.kind === 'rock',
+    turn: rng() * Math.PI * 2,
+    shade: rng(),
+    tilt: rng(),
+  }));
+  const stone = mat(theme.cliff, { roughness: 0.95 });
+  if (theme.shape === 'spire') {
+    // Jagged black rock: a big cone and a smaller one leaning beside it.
+    instanced(scene, new THREE.ConeGeometry(1, 1, 5).translate(0, 0.5, 0), stone, cliffs, (c) => ({
+      scale: [c.r * 1.15, c.h * 1.5, c.r * 1.15],
+      rot: [(c.shade - 0.5) * 0.15, c.turn, (c.tilt - 0.5) * 0.15],
+    }));
+    instanced(scene, new THREE.ConeGeometry(1, 1, 5).translate(0, 0.5, 0), stone, cliffs, (c) => ({
+      x: c.x + Math.cos(c.turn) * c.r * 0.6,
+      z: c.z + Math.sin(c.turn) * c.r * 0.6,
+      scale: [c.r * 0.7, c.h * 0.9, c.r * 0.7],
+      rot: [0.25, c.turn, 0.2],
+    }));
+  } else {
+    // Rock faces: a tall chunk, a lower one beside it, a cap of moss, snow or
+    // paler stone on top, and boulders at the foot.
+    const sides = theme.shape === 'mesa' ? 6 : 7;
+    instanced(scene, new THREE.CylinderGeometry(0.82, 1.08, 1, sides).translate(0, 0.5, 0), stone, cliffs, (c) => ({
+      scale: [c.r * 1.12, c.h, c.r * 1.12],
+      rot: [(c.shade - 0.5) * 0.08, c.turn, (c.tilt - 0.5) * 0.08],
+    }));
+    instanced(scene, new THREE.CylinderGeometry(0.8, 1.05, 1, sides).translate(0, 0.5, 0), stone, cliffs, (c) => ({
+      x: c.x + Math.cos(c.turn) * c.r * 0.55,
+      z: c.z + Math.sin(c.turn) * c.r * 0.55,
+      scale: [c.r * 0.8, c.h * (0.55 + c.tilt * 0.25), c.r * 0.8],
+      rot: [0, c.turn + 1, 0],
+    }));
+    if (theme.cap) {
+      const capGeo = theme.shape === 'mesa' ? new THREE.CylinderGeometry(0.86, 0.86, 1, sides) : new THREE.DodecahedronGeometry(1, 0);
+      instanced(scene, capGeo, mat(theme.cap), cliffs, (c) => ({
+        y: c.h + (theme.shape === 'mesa' ? 0 : 0.02),
+        scale: theme.shape === 'mesa' ? [c.r * 1.0, 0.35, c.r * 1.0] : [c.r * 0.98, 0.32, c.r * 0.98],
+        rot: [0, c.turn, 0],
+      }), { shadow: false });
+    }
+    if (theme.shape === 'mesa') {
+      // A darker band of rock halfway up: layers of sandstone.
+      instanced(scene, new THREE.CylinderGeometry(0.95, 0.95, 1, sides), mat(theme.band ?? theme.cliff), cliffs, (c) => ({ y: c.h * 0.45, scale: [c.r * 1.08, 0.4, c.r * 1.08], rot: [0, c.turn, 0] }), { shadow: false });
+    }
+  }
+  const boulders = cliffs.filter((c, i) => i % 2 === 0);
+  instanced(scene, new THREE.DodecahedronGeometry(1, 0), stone, boulders, (c) => ({
+    x: c.x + Math.cos(c.turn + 2.4) * (c.r + 0.3),
+    z: c.z + Math.sin(c.turn + 2.4) * (c.r + 0.3),
+    y: 0.25,
+    scale: [0.55 + c.shade * 0.3, 0.45, 0.6],
+    rot: [c.tilt, c.turn, 0],
+  }), { receive: true });
+
+  // Water (or lava, or a chasm): overlapping discs on a wider bank.
+  const liquids = [];
+  const pond = (pieces, look) => {
+    if (!pieces.length) return;
+    const liquid = look.glow
+      ? new THREE.MeshStandardMaterial({ color: look.colour, emissive: look.colour, emissiveIntensity: 1.1, roughness: 0.6 })
+      : new THREE.MeshStandardMaterial({ color: look.colour, roughness: look.rough ?? 0.15, metalness: 0.1 });
+    liquids.push(liquid);
+    const disc = new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2);
+    instanced(scene, disc, mat(look.shore), pieces, (p) => ({ y: 0.025, scale: [p.r * 1.3 + 0.9, 1, p.r * 1.3 + 0.9], rot: [0, 0, 0] }), { shadow: false, receive: true });
+    instanced(scene, disc, liquid, pieces, (p) => ({ y: 0.05, scale: [p.r * 1.3, 1, p.r * 1.3], rot: [0, 0, 0] }), { shadow: false });
+  };
+  pond(layout.river.pieces, theme.river);
+  pond(layout.lake, theme.lake ?? theme.river);
+  // Stones along the banks.
+  const bank = layout.river.pieces.filter((p, i) => i % 3 === 1 && !p.bridge && Math.hypot(p.x, p.z) < WORLD_RADIUS);
+  instanced(scene, new THREE.DodecahedronGeometry(1, 0), stone, bank, (p, i) => ({
+    x: p.x + Math.cos(p.x * 3) * (p.r * 1.3 + 0.5),
+    z: p.z + Math.sin(p.x * 3) * (p.r * 1.3 + 0.5),
+    y: 0.15,
+    scale: [0.5, 0.35, 0.45],
+    rot: [p.z, p.x, 0],
+  }), { shadow: false });
+
+  // The bridge: planks across, two rails.
+  const b = layout.river.bridge;
+  if (b) {
+    const wood = mat(theme.bridge ?? '#7a5233');
+    const bridge = new THREE.Group();
+    bridge.position.set(b.x, 0, b.z);
+    bridge.rotation.y = b.angle; // local z runs along the river, x across it
+    for (let i = 0; i < 9; i += 1) {
+      const plank = mesh(new THREE.BoxGeometry(7.2, 0.14, 0.44), wood, 0, 0.12 + Math.sin((i / 8) * Math.PI) * 0.05, -1.95 + i * 0.49);
+      plank.rotation.y = (i % 3) * 0.015 - 0.015;
+      plank.receiveShadow = true;
+      bridge.add(plank);
+    }
+    for (const z of [-2.15, 2.15]) {
+      bridge.add(mesh(new THREE.BoxGeometry(7.2, 0.1, 0.12), wood, 0, 0.85, z));
+      for (const x of [-3.4, -1.1, 1.1, 3.4]) bridge.add(mesh(new THREE.BoxGeometry(0.16, 0.85, 0.16), wood, x, 0.45, z));
+    }
+    scene.add(bridge);
+  }
+
+  return { obstacles: layout.walls.filter((w) => w.kind !== 'landmark').map((w) => ({ x: w.x, z: w.z, r: w.r })), liquids };
+}
+
+/** Places decorations keep free: the passes, the chests, the boss's plateau, the gate and the landmark. */
+export function decorAvoid(layout) {
+  return [
+    ...layout.passes.map((p) => ({ x: p.x, z: p.z, r: p.r + 0.5 })),
+    ...layout.chests.map((c) => ({ x: c.x, z: c.z, r: 2.5 })),
+    { x: layout.boss.x, z: layout.boss.z, r: 12 },
+    { x: layout.gate.x, z: layout.gate.z, r: 4 },
+    ...(layout.landmark ? [{ x: layout.landmark.x, z: layout.landmark.z, r: layout.landmark.r + 3 }] : []),
+  ];
 }
 
 /** The merchant's stall in the forest clearing: awning, counter, wares and the merchant. */

@@ -6,8 +6,8 @@
 
 import { h, mount } from '../../../core/dom.js';
 import { formatTime, xpToNext } from './logic.js';
-import { damagePerSecond, heroStats, upgradePreview } from './stats.js';
-import { ITEMS, RARITIES, RARITY_ORDER, SLOTS, SLOT_NAMES, STATS, compareItem, describeStats } from './gear.js';
+import { damagePerSecond, heroStats, upgradePreview, weaponNumbers } from './stats.js';
+import { RARITIES, RARITY_ORDER, SLOTS, SLOT_NAMES, STATS, compareItem, describeStats, item as getItem } from './gear.js';
 import { MAX_UPGRADE, WEAPONS, WEAPON_ORDER, describeWeapon, isMelee, upgradeCost } from './weapons.js';
 import { WORLDS, worldInfo } from './worlds/index.js';
 import { lookColour, slotIcon } from './icons.js';
@@ -88,7 +88,7 @@ export function renderHeroSheet(container, ctx) {
       label = `${w.name}${u ? ` +${u}` : ''}`;
       rarity = u >= MAX_UPGRADE ? 'legendary' : null;
     } else {
-      const item = ITEMS[save.gear[s]];
+      const item = getItem(save.gear[s]);
       if (item) {
         colour = lookColour(item);
         trim = item.look.trim;
@@ -96,7 +96,7 @@ export function renderHeroSheet(container, ctx) {
         label = item.name;
       }
     }
-    const count = s === 'staff' ? Object.keys(save.weapons).length : save.items.filter((id) => ITEMS[id].slot === s).length;
+    const count = s === 'staff' ? Object.keys(save.weapons).length : save.items.filter((id) => getItem(id).slot === s).length;
     return h(
       'button',
       {
@@ -188,7 +188,18 @@ export function renderHeroSheet(container, ctx) {
       h('div', { class: 'ar-forge__pips', 'aria-hidden': 'true' }, Array.from({ length: MAX_UPGRADE }, (_, i) => h('span', { class: `ar-pip${i < u ? ' is-on' : ''}${animate && i === u - 1 ? ' is-new' : ''}` }))),
     );
     if (!rows) {
-      card.append(h('p', { class: 'ar-forge__max' }, `Fully upgraded: +${MAX_UPGRADE}. As strong as this weapon gets.`));
+      card.append(
+        h(
+          'table',
+          { class: 'ar-forge__table' },
+          h('caption', { class: 'ar-forge__step' }, `Fully upgraded: +${MAX_UPGRADE}`),
+          h(
+            'tbody',
+            null,
+            weaponNumbers(save, id).map((r) => h('tr', null, h('th', { scope: 'row' }, r.label), h('td', { class: 'ar-forge__next' }, h('span', { class: 'ar-forge__val' }, String(r.value))))),
+          ),
+        ),
+      );
       return card;
     }
     card.append(
@@ -282,10 +293,10 @@ export function renderHeroSheet(container, ctx) {
 
   function itemDetail(s) {
     const owned = save.items
-      .map((id) => ITEMS[id])
+      .map((id) => getItem(id))
       .filter((i) => i.slot === s)
       .sort((a, b) => b.tier - a.tier || RARITY_ORDER.indexOf(b.rarity) - RARITY_ORDER.indexOf(a.rarity));
-    const current = ITEMS[save.gear[s]];
+    const current = getItem(save.gear[s]);
     const others = owned.filter((i) => i.id !== current?.id);
     return h(
       'div',

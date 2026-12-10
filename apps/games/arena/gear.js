@@ -185,6 +185,36 @@ for (const [world, slots] of Object.entries(TABLE)) {
   ITEMS[id] = { id, name, slot, rarity: 'legendary', world, tier, look: { ...look, glow: true }, stats: statsFor(slot, 'legendary', tier), boss: true };
 }
 
+// ---- New Game+ ---------------------------------------------------------------------
+//
+// After the last boss the worlds start over with stronger enemies. Items found
+// in a later round are stronger versions of the same items: the id gets the
+// round ("forest-hat-rare@1"), the stats are 80 % higher per round, the look
+// stays the same.
+
+export const MAX_CYCLE = 9;
+const cycled = new Map();
+
+/** The item for an id, also "id@round" for New Game+; null if there is none. */
+export function item(id) {
+  if (typeof id !== 'string') return null;
+  if (ITEMS[id]) return ITEMS[id];
+  if (cycled.has(id)) return cycled.get(id);
+  const [base, round] = id.split('@');
+  const c = Number(round);
+  if (!ITEMS[base] || !Number.isInteger(c) || c < 1 || c > MAX_CYCLE) return null;
+  const b = ITEMS[base];
+  const stats = Object.fromEntries(Object.entries(b.stats).map(([k, v]) => [k, Math.round(v * (1 + 0.8 * c))]));
+  const result = { ...b, id, base, cycle: c, name: `${b.name} NG+${c}`, stats };
+  cycled.set(id, result);
+  return result;
+}
+
+/** The id of an item in a round (round 0 is the plain id). */
+export function inCycle(id, cycle = 0) {
+  return cycle > 0 ? `${id}@${cycle}` : id;
+}
+
 /** The legendary item a world's boss can drop. */
 export function bossLegendary(world) {
   return Object.values(ITEMS).find((i) => i.world === world && i.rarity === 'legendary');
@@ -194,9 +224,9 @@ export function bossLegendary(world) {
 export function gearBonus(equipped) {
   const total = Object.fromEntries(Object.keys(STATS).map((k) => [k, 0]));
   for (const id of Object.values(equipped ?? {})) {
-    const item = ITEMS[id];
-    if (!item) continue;
-    for (const [k, v] of Object.entries(item.stats)) total[k] += v;
+    const it = item(id);
+    if (!it) continue;
+    for (const [k, v] of Object.entries(it.stats)) total[k] += v;
   }
   total.speed = Math.min(SPEED_CAP, total.speed);
   return total;
@@ -211,12 +241,12 @@ export function describeStats(stats) {
 
 /** How an item compares to what is equipped in its slot: [{ stat, now, then, diff }]. */
 export function compareItem(id, equipped) {
-  const item = ITEMS[id];
-  const current = ITEMS[equipped?.[item.slot]];
-  const keys = [...new Set([...Object.keys(item.stats), ...Object.keys(current?.stats ?? {})])];
+  const it = item(id);
+  const current = item(equipped?.[it.slot]);
+  const keys = [...new Set([...Object.keys(it.stats), ...Object.keys(current?.stats ?? {})])];
   return keys.map((stat) => {
     const now = current?.stats[stat] ?? 0;
-    const then = item.stats[stat] ?? 0;
+    const then = it.stats[stat] ?? 0;
     return { stat, now, then, diff: then - now };
   });
 }
@@ -225,9 +255,9 @@ export function compareItem(id, equipped) {
 
 /** What the merchant asks for an item (only common and rare are for sale). */
 export function price(id) {
-  const item = ITEMS[id];
-  const base = Math.round(25 * item.tier ** 1.7);
-  return { common: base, rare: base * 3, epic: base * 8, legendary: base * 20 }[item.rarity];
+  const it = item(id);
+  const base = Math.round(25 * it.tier ** 1.7 * (1 + 2 * (it.cycle ?? 0)));
+  return { common: base, rare: base * 3, epic: base * 8, legendary: base * 20 }[it.rarity];
 }
 
 /** What a second copy is worth: it is sold on the spot. */
@@ -235,25 +265,25 @@ export function sellValue(id) {
   return Math.max(1, Math.round(price(id) / 4));
 }
 
-/** Items the merchant offers: common and rare ones from the worlds you can reach. */
-export function shopStock(unlockedWorlds) {
+/** Items the merchant offers: common and rare ones from the worlds you can reach, in the current round. */
+export function shopStock(unlockedWorlds, cycle = 0) {
   return Object.values(ITEMS)
     .filter((i) => unlockedWorlds.includes(i.world) && (i.rarity === 'common' || i.rarity === 'rare'))
     .sort((a, b) => a.tier - b.tier || SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot) || RARITY_ORDER.indexOf(a.rarity) - RARITY_ORDER.indexOf(b.rarity))
-    .map((i) => i.id);
+    .map((i) => inCycle(i.id, cycle));
 }
 
 /**
  * Does a normal enemy drop an item? About one in twenty (heavier kinds and
  * luck raise it). Returns an item id of the world, or null.
  */
-export function rollEnemyDrop(world, { heavy = false, luck = 0 } = {}, rng = Math.random) {
+export function rollEnemyDrop(world, { heavy = false, luck = 0, cycle = 0 } = {}, rng = Math.random) {
   const chance = 0.05 * (heavy ? 1.6 : 1) * (1 + luck / 100);
   if (rng() >= chance) return null;
   const r = rng();
   const rarity = r < 0.68 ? 'common' : r < 0.94 ? 'rare' : 'epic';
   const slot = SLOTS[Math.floor(rng() * SLOTS.length)];
-  return `${world}-${slot}-${rarity}`;
+  return inCycle(`${world}-${slot}-${rarity}`, cycle);
 }
 
 /**
@@ -261,12 +291,20 @@ export function rollEnemyDrop(world, { heavy = false, luck = 0 } = {}, rng = Mat
  * that grows each time it does not come (20 % + 10 % per miss).
  * Returns { items: [ids], misses }.
  */
-export function rollBossDrop(world, misses = 0, rng = Math.random) {
+export function rollBossDrop(world, misses = 0, rng = Math.random, cycle = 0) {
   const slot = SLOTS[Math.floor(rng() * SLOTS.length)];
-  const items = [`${world}-${slot}-${rng() < 0.5 ? 'rare' : 'epic'}`];
+  const items = [inCycle(`${world}-${slot}-${rng() < 0.5 ? 'rare' : 'epic'}`, cycle)];
   if (rng() < 0.2 + 0.1 * misses) {
-    items.push(bossLegendary(world).id);
+    items.push(inCycle(bossLegendary(world).id, cycle));
     return { items, misses: 0 };
   }
   return { items, misses: misses + 1 };
+}
+
+/** What a chest holds: a rare or epic item of the world and a heap of gold. */
+export function chestLoot(world, cycle = 0, rng = Math.random) {
+  const slot = SLOTS[Math.floor(rng() * SLOTS.length)];
+  const rarity = rng() < 0.7 ? 'rare' : 'epic';
+  const tier = WORLD_TIER[world];
+  return { item: inCycle(`${world}-${slot}-${rarity}`, cycle), gold: Math.round(40 * tier ** 1.5 * (1 + cycle) * (0.8 + rng() * 0.4)) };
 }

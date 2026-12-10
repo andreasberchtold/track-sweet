@@ -28,9 +28,11 @@ import {
   xpToNext,
 } from '../apps/games/arena/logic.js';
 import { MAX_UPGRADE, isMelee, rollDrop, upgradeCost, weaponEffect } from '../apps/games/arena/weapons.js';
-import { ITEMS, RARITY_ORDER, SLOTS, bossLegendary, compareItem, gearBonus, price, rollBossDrop, rollEnemyDrop, sellValue, shopStock } from '../apps/games/arena/gear.js';
+import { ITEMS, MAX_CYCLE, RARITY_ORDER, SLOTS, bossLegendary, chestLoot, compareItem, gearBonus, inCycle, item, price, rollBossDrop, rollEnemyDrop, sellValue, shopStock } from '../apps/games/arena/gear.js';
 import { damagePerSecond, heroStats, upgradePreview } from '../apps/games/arena/stats.js';
-import { BOSS_HOME, NEXT_GATE, WORLDS, forestGates, isUnlocked, nextWorld, unlockedWorlds, worldZones } from '../apps/games/arena/worlds/index.js';
+import { WORLDS, campAvoid, forestGates, isUnlocked, layoutFor, nextWorld, unlockedWorlds, worldZones } from '../apps/games/arena/worlds/index.js';
+import { ARENA_RADIUS, reachable, worldLayout } from '../apps/games/arena/layout.js';
+import { MAP_CELLS, explore, isExplored, readExplored, writeExplored } from '../apps/games/arena/minimap.js';
 import { exportFile, newSave, normalizeSave } from '../apps/games/arena/save.js';
 
 const slime = { hp: 20, damage: 5, radius: 0.6, xp: 3, gold: 2 };
@@ -74,15 +76,17 @@ test('camps: same every time, clear of the clearing, the boss and the gates', ()
   const kinds = { slime, golem };
   const zones = worldZones('desert', [['slime'], ['slime', 'golem'], ['golem']], SAFE_RADIUS);
   assert.deepEqual(zones.map((z) => z.levels), [[13, 15], [16, 18], [19, 20]]);
-  const avoid = [{ ...BOSS_HOME, r: 10 }, { ...NEXT_GATE, r: 6 }];
-  const a = campLayout(zones, kinds, [], avoid, 11);
-  assert.deepEqual(a, campLayout(zones, kinds, [], avoid, 11));
+  const layout = layoutFor('desert');
+  const avoid = campAvoid(layout);
+  const a = campLayout(zones, kinds, layout.walls, avoid, 11);
+  assert.deepEqual(a, campLayout(zones, kinds, layout.walls, avoid, 11));
   assert.ok(a.length > 40);
   assert.equal(new Set(a.map((e) => e.id)).size, a.length);
   for (const e of a) {
     const r = Math.hypot(e.x, e.z);
     assert.ok(r > SAFE_RADIUS && r <= WORLD_RADIUS, `${e.id} at ${r}`);
-    assert.ok(Math.hypot(e.x - BOSS_HOME.x, e.z - BOSS_HOME.z) > 7, `${e.id} next to the boss`);
+    assert.ok(Math.hypot(e.x - layout.boss.x, e.z - layout.boss.z) > ARENA_RADIUS + 2, `${e.id} next to the boss`);
+    assert.ok(layout.walls.every((w) => Math.hypot(e.x - w.x, e.z - w.z) > w.r), `${e.id} inside a wall`);
     assert.ok(e.level >= 13 && e.level <= 20);
   }
   assert.ok(a.filter((e) => e.id.startsWith('2-')).every((e) => e.level >= 19 && e.kind === 'golem'));
@@ -268,4 +272,71 @@ test('camera: stands back further on a tall phone screen than on a wide one', ()
   assert.ok(pc >= 1 && pc < 1.3, `pc ${pc}`);
   assert.ok(cameraZoom({ aspect: 412 / 860, fov: 55, offset, reach: 5 }) < phone); // melee needs less
   assert.equal(cameraZoom({ aspect: 0.1, fov: 55, offset, reach: 7 }), 2.4); // never further than the limit
+});
+
+test('world layout: cliffs, a river with a bridge, a landmark; the boss and every chest can be reached', () => {
+  assert.deepEqual(worldLayout(3), worldLayout(3));
+  for (let seed = 1; seed <= 5; seed += 1) {
+    const l = worldLayout(seed);
+    assert.equal(l.chests.length, 6);
+    assert.deepEqual(l.chests.map((c) => c.id), ['c0', 'c1', 'c2', 'c3', 'c4', 'c5']);
+    assert.ok(l.ridges.length >= 3, `seed ${seed}: ${l.ridges.length} ridges`);
+    assert.ok(l.river.bridge && l.lake.length && l.landmark, `seed ${seed}: river, lake and landmark`);
+    for (const t of [l.boss, l.gate, ...l.chests]) assert.ok(reachable(l, t), `seed ${seed}: ${t.id ?? 'boss or gate'} cannot be reached`);
+    // The plateau is closed but for its pass: the boss is only reached through it.
+    const pass = l.passes[0];
+    assert.ok(!reachable({ walls: [...l.walls, { ...pass, r: 4.5 }] }, l.boss), `seed ${seed}: the plateau has another way in`);
+    // Nothing blocks the clearing.
+    assert.ok(l.walls.every((w) => Math.hypot(w.x, w.z) - w.r > SAFE_RADIUS + 2), `seed ${seed}: something in the clearing`);
+  }
+  assert.notDeepEqual(layoutFor('forest').boss, layoutFor('desert').boss);
+});
+
+test('map: explored cells survive a save and load', () => {
+  const grid = readExplored('');
+  assert.equal(grid.length, MAP_CELLS * MAP_CELLS);
+  assert.equal(explore(grid, 0, 0), true);
+  assert.equal(explore(grid, 0, 0), false);
+  assert.ok(isExplored(grid, 5, 5) && !isExplored(grid, 40, 40));
+  assert.deepEqual(readExplored(writeExplored(grid)), grid);
+  assert.equal(readExplored('not base64 !!').length, MAP_CELLS * MAP_CELLS);
+});
+
+test('New Game+: items of a later round are stronger and cost more', () => {
+  const plain = item('forest-hat-rare');
+  const plus = item(inCycle('forest-hat-rare', 2));
+  assert.equal(plus.name, `${plain.name} NG+2`);
+  assert.equal(plus.slot, plain.slot);
+  for (const [k, v] of Object.entries(plain.stats)) assert.equal(plus.stats[k], Math.round(v * 2.6));
+  assert.ok(price(plus.id) > price(plain.id) * 4);
+  assert.equal(item('forest-hat-rare@0'), null);
+  assert.equal(item(`forest-hat-rare@${MAX_CYCLE + 1}`), null);
+  assert.equal(item('nothing@1'), null);
+  assert.ok(shopStock(['forest'], 1).every((id) => id.endsWith('@1')));
+  assert.equal(rollEnemyDrop('desert', { cycle: 3 }, () => 0.01), 'desert-hat-common@3');
+  assert.ok(rollBossDrop('forest', 9, () => 0.1, 1).items.every((id) => id.endsWith('@1')));
+  assert.ok(gearBonus({ hat: plus.id }).power >= gearBonus({ hat: plain.id }).power);
+});
+
+test('chests: a rare or epic item of the world and more gold in later rounds', () => {
+  const a = chestLoot('frozen', 0, () => 0.5);
+  const b = chestLoot('frozen', 2, () => 0.5);
+  assert.match(a.item, /^frozen-\w+-(rare|epic)$/);
+  assert.match(b.item, /^frozen-\w+-(rare|epic)@2$/);
+  assert.equal(b.gold, a.gold * 3);
+});
+
+test('savegame v3: round, chests and maps are kept; junk is dropped', () => {
+  const s = normalizeSave({ ...newSave(), cycle: 2, chests: { forest: ['c0a', 'c1b', 'bad id!'], nowhere: ['c0a'] }, maps: { forest: 'AAAA', desert: 42 }, items: ['forest-hat-rare@2', 'forest-hat-rare@12'], gear: { hat: 'forest-hat-rare@2' } });
+  assert.equal(s.cycle, 2);
+  assert.deepEqual(s.chests.forest, ['c0a', 'c1b']);
+  assert.equal(s.chests.nowhere, undefined);
+  assert.equal(s.maps.forest, 'AAAA');
+  assert.equal(s.maps.desert, undefined);
+  assert.equal(s.gear.hat, 'forest-hat-rare@2');
+  assert.deepEqual(s.items, ['forest-hat-rare@2']);
+  assert.equal(normalizeSave({ ...newSave(), cycle: 99 }).cycle, MAX_CYCLE);
+  assert.equal(normalizeSave({ ...newSave(), cycle: -1 }).cycle, 0);
+  const old = normalizeSave({ ...newSave(), version: 2, cycle: undefined, chests: undefined, maps: undefined });
+  assert.deepEqual([old.cycle, old.chests, old.maps], [0, {}, {}]);
 });

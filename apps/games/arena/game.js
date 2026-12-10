@@ -18,10 +18,10 @@ import {
   ATTACK_SLOW,
   BOSS_RESPAWN,
   HOME_HEAL,
+  MAX_LEVEL,
   PLAYER_RADIUS,
   RESPAWN_TIME,
   SAFE_RADIUS,
-  SLAM,
   bossStats,
   cameraZoom,
   campLayout,
@@ -43,17 +43,20 @@ import {
 } from './logic.js';
 import { heroStats } from './stats.js';
 import { WEAPONS, rollDrop, upgradeCost } from './weapons.js';
-import { ITEMS, RARITIES, rollBossDrop, rollEnemyDrop, sellValue } from './gear.js';
+import { MAX_CYCLE, RARITIES, chestLoot, rollBossDrop, rollEnemyDrop, sellValue, item as getItem } from './gear.js';
 import { SAVE_ID, exportFile, newSave, normalizeSave } from './save.js';
-import { BOSS_HOME, HOME_GATE, MERCHANT, NEXT_GATE, WORLDS, forestGates, isUnlocked, nextWorld, worldInfo, worldZones } from './worlds/index.js';
+import { HOME_GATE, MERCHANT, WORLDS, campAvoid, forestGates, isUnlocked, layoutFor, nextWorld, worldInfo, worldZones } from './worlds/index.js';
+import { ARENA_RADIUS } from './layout.js';
+import { createBossFight } from './bossfight.js';
+import { MAP_CELLS, createMap, explore, readExplored, writeExplored } from './minimap.js';
 import { bossArena, merchantStall, portalGate } from './worlds/common.js';
-import { DEFAULT_LOOK, bolt, campTimer, enemyShot, healthBar, hero, levelLabel, lightning, lootDrop, slamWarning, slashArc, splashRing } from './models.js';
+import { DEFAULT_LOOK, bolt, campTimer, chestModel, enemyShot, healthBar, hero, levelLabel, lightning, lootDrop, slashArc, splashRing } from './models.js';
 import { createInput } from './input.js';
-import { createMinimap } from './minimap.js';
 import { setSound, sfx } from './sfx.js';
 import { renderHeroSheet } from './herosheet.js';
 import { renderShop } from './shop.js';
 import { renderSettings } from './settings.js';
+import { panelHead } from './ui.js';
 import { summary } from './summary.js';
 
 export { summary };
@@ -81,7 +84,7 @@ export function mount({ root, store, leave }) {
   const bossName = h('span', { class: 'ar-bossbar__name' });
   const bossFill = h('span', { class: 'ar-bar__fill' });
   const bossBar = h('div', { class: 'ar-bossbar', hidden: true }, bossName, h('div', { class: 'ar-bar ar-bar--boss' }, bossFill));
-  const mapCanvas = h('canvas', { class: 'ar-minimap', 'aria-hidden': 'true' });
+  const mapCanvas = h('canvas', { class: 'ar-minimap', role: 'button', tabindex: '0', 'aria-label': 'Open the map', onclick: () => openMap(), onkeydown: (e) => (e.key === 'Enter' || e.key === ' ') && openMap() });
   const floaters = h('div', { class: 'ar-floaters', 'aria-hidden': 'true' });
   const banner = h('div', { class: 'ar-banner', 'aria-live': 'polite' });
   const notice = h('div', { class: 'ar-notice', 'aria-live': 'polite' });
@@ -148,7 +151,7 @@ export function mount({ root, store, leave }) {
 
   const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 140);
   const player = hero();
-  const drawMap = createMinimap(mapCanvas);
+  const drawMap = createMap(mapCanvas, 108);
 
   function resize() {
     const { width, height } = canvasHost.getBoundingClientRect();
@@ -196,10 +199,10 @@ export function mount({ root, store, leave }) {
   let sinceSave = 0;
   let changed = false;
   let celebrateOnClose = null;
+  let panelCleanup = null; // frees what a screen holds (the merchant's 3D figure)
   let slowFor = 0; // seconds the hero is still slowed after attacking
   let swingT = 0; // time left of the current melee swing
   let shownWeapon = null;
-  let cameraShift = 0; // moves the hero up the screen while the looks panel covers the bottom
   let zoom = 1; // how far the camera stands back (fitted to the screen; more in a boss fight)
   const cameraOffset = new THREE.Vector3();
   let world = null; // { id, info, module, scene, sun, obstacles, update, gates, merchant, heroLight }
@@ -210,7 +213,10 @@ export function mount({ root, store, leave }) {
   const shots = [];
   const effects = [];
   const loot = [];
-  const slams = [];
+  let fight = null; // the boss fight of this world (bossfight.js)
+  let explored = new Uint8Array(MAP_CELLS * MAP_CELLS); // this world's uncovered map cells
+  let exploreIn = 0;
+  let poolSlow = { factor: 1, left: 0 }; // a boss's pool slowing the hero
   const pops = [];
 
   function refreshStats() {
@@ -228,7 +234,7 @@ export function mount({ root, store, leave }) {
     for (const slot of ['hat', 'robe', 'boots', 'amulet']) {
       const shown = save.looks[slot] ?? save.gear[slot];
       if (shown === 'none') look[slot] = null;
-      else if (ITEMS[shown]) look[slot] = ITEMS[shown].look;
+      else if (getItem(shown)) look[slot] = getItem(shown).look;
     }
     return look;
   }
@@ -267,9 +273,20 @@ export function mount({ root, store, leave }) {
     unloadWorld();
 
     const scene = new THREE.Scene();
-    const built = module.build(scene);
+    const layout = layoutFor(id);
+    const built = module.build(scene, layout);
     const obstacles = built.obstacles;
-    obstacles.push(...bossArena(scene, BOSS_HOME, module.look));
+    obstacles.push(...bossArena(scene, { x: layout.boss.x, z: layout.boss.z, angle: layout.boss.entry + Math.PI }, module.look, ARENA_RADIUS)); // the way in faces the pass
+    const chests = layout.chests.map((c) => {
+      const model = chestModel();
+      model.group.position.set(c.x, 0, c.z);
+      model.group.rotation.y = Math.atan2(-c.x, -c.z); // facing the middle of the world
+      scene.add(model.group);
+      obstacles.push({ x: c.x, z: c.z, r: 0.6 });
+      const opened = (save.chests[id] ?? []).includes(c.id);
+      if (opened) openLid(model);
+      return { ...c, model, opened };
+    });
     const gates = buildGates(scene, id, module.look, obstacles);
     let merchant = null;
     if (id === 'forest') {
@@ -283,14 +300,34 @@ export function mount({ root, store, leave }) {
       scene.add(heroLight);
     }
     scene.add(player.group);
-    world = { id, info, module, scene, sun: built.sun, obstacles, update: built.update, gates, merchant, heroLight, fog: { near: scene.fog.near, far: scene.fog.far } };
+    world = { id, info, module, layout, chests, scene, sun: built.sun, obstacles, update: built.update, gates, merchant, heroLight, fog: { near: scene.fog.near, far: scene.fog.far } };
+    explored = readExplored(save.maps[id]);
 
     // Enemies of this world, in their camps, and its boss.
-    const avoid = [{ ...BOSS_HOME, r: 12 }, { ...NEXT_GATE, r: 6 }, { ...HOME_GATE, r: 4 }];
     const zones = worldZones(id, module.zoneKinds, SAFE_RADIUS);
-    enemies = campLayout(zones, module.kinds, obstacles, avoid, 11 + WORLDS.findIndex((w) => w.id === id) * 7).map((spot) => createEnemy(spot, module.kinds[spot.kind]));
-    boss = createEnemy({ id: 'boss', camp: 'boss', kind: module.boss.id, level: info.bossLevel, x: BOSS_HOME.x, z: BOSS_HOME.z }, module.boss, true);
+    const lift = levelLift();
+    enemies = campLayout(zones, module.kinds, obstacles, campAvoid(layout), 11 + WORLDS.findIndex((w) => w.id === id) * 7).map((spot) => createEnemy({ ...spot, level: spot.level + lift }, module.kinds[spot.kind]));
+    boss = createEnemy({ id: 'boss', camp: 'boss', kind: module.boss.id, level: info.bossLevel + lift, x: layout.boss.x, z: layout.boss.z }, module.boss, true);
     enemies.push(boss);
+    fight = createBossFight({
+      THREE,
+      scene,
+      boss,
+      center: layout.boss,
+      radius: ARENA_RADIUS,
+      kit: module.boss.kit,
+      colour: module.look.flame,
+      hero: () => save.player,
+      hurt: (damage) => hurtPlayer(damage),
+      slowHero: (factor, seconds) => (poolSlow = { factor, left: seconds }),
+      spawn: (kindId, x, z, level) => spawnAdd(kindId, x, z, level),
+      removeEnemy: (e) => removeEnemy(e),
+      shoot: (o) => fireShot({ ...o, colour: module.boss.shot ?? module.look.flame, size: 0.32, y: 1.4 }),
+      banner: (text) => showBanner(text),
+      shake: () => shake(),
+      ring: (where, colour, r, life) => addRing(where, colour, r, life),
+      sfx,
+    });
     camps = createCampTimers();
 
     save.world = id;
@@ -301,7 +338,7 @@ export function mount({ root, store, leave }) {
     zoom = baseZoom;
     camera.position.set(save.player.x, 0, save.player.z).addScaledVector(CAMERA_OFFSET, zoom);
     camera.lookAt(save.player.x, 0.8, save.player.z);
-    worldText.textContent = info.name;
+    worldText.textContent = save.cycle ? `${info.name} NG+${save.cycle}` : info.name;
     worldText.style.color = info.color;
     refreshStats();
     persist();
@@ -312,7 +349,10 @@ export function mount({ root, store, leave }) {
   }
 
   function unloadWorld() {
-    for (const list of [bolts, shots, effects, loot, slams]) {
+    fight?.dispose();
+    fight = null;
+    bossBar.hidden = true;
+    for (const list of [bolts, shots, effects, loot]) {
       for (const x of list) dispose(x.mesh ?? x.group);
       list.length = 0;
     }
@@ -339,7 +379,8 @@ export function mount({ root, store, leave }) {
     };
     const next = nextWorld(id);
     if (next) {
-      add({ x: NEXT_GATE.x, z: NEXT_GATE.z, facing: 0, to: next.id, colour: next.color, title: next.name, line: gateLine(next.id), open: isUnlocked(next.id, save.bosses) });
+      const gate = layoutFor(id).gate;
+      add({ x: gate.x, z: gate.z, facing: Math.atan2(gate.x, gate.z), to: next.id, colour: next.color, title: next.name, line: gateLine(next.id), open: isUnlocked(next.id, save.bosses) });
     }
     if (id === 'forest') {
       for (const g of forestGates()) {
@@ -355,7 +396,7 @@ export function mount({ root, store, leave }) {
 
   function gateLine(id) {
     const w = worldInfo(id);
-    if (isUnlocked(id, save.bosses)) return `Levels ${w.levels[0]} to ${w.levels[1]}`;
+    if (isUnlocked(id, save.bosses)) return `Levels ${w.levels[0] + levelLift()} to ${w.levels[1] + levelLift()}`;
     const before = WORLDS[WORLDS.indexOf(w) - 1];
     return `Defeat ${before.boss.replace(/^The /, 'the ')} to open`;
   }
@@ -412,7 +453,7 @@ export function mount({ root, store, leave }) {
         hint.hidden = true;
       }
       // Right after an attack the hero is slower: no endless shooting while running away.
-      const speed = stats.speed * (slowFor > 0 ? ATTACK_SLOW.factor : 1);
+      const speed = stats.speed * (slowFor > 0 ? ATTACK_SLOW.factor : 1) * (poolSlow.left > 0 ? poolSlow.factor : 1);
       me.x += dir.x * speed * dt;
       me.z += dir.z * speed * dt;
       pushOut(me, PLAYER_RADIUS, world.obstacles);
@@ -424,6 +465,22 @@ export function mount({ root, store, leave }) {
       if (loading) return;
     }
     save.hp = Math.min(stats.maxHp, save.hp + stats.regen * dt);
+    poolSlow.left -= dt;
+
+    // Stepping into the boss's ring starts the fight and seals the ring.
+    if (boss.hp > 0 && !fight.active && distance(me, world.layout.boss) < ARENA_RADIUS - 0.8) {
+      fight.start();
+      bossBar.hidden = false;
+    }
+    if (fight.active) fight.confine(me, PLAYER_RADIUS + 0.3); // the sealed ring holds the hero in
+    // Chests open when you walk up to them.
+    for (const chest of world.chests) if (!chest.opened && distance(me, chest) < 1.7) openChest(chest);
+    // Uncover the map around the hero.
+    exploreIn -= dt;
+    if (exploreIn <= 0) {
+      exploreIn = 0.4;
+      if (explore(explored, me.x, me.z)) save.maps[world.id] = writeExplored(explored);
+    }
 
     // Attack whatever is nearest and in reach.
     cooldown -= dt;
@@ -442,7 +499,8 @@ export function mount({ root, store, leave }) {
     separate();
     updateBolts(dt);
     updateShots(dt);
-    updateSlams(dt);
+    fight.update(dt);
+    if (!fight.active && boss.hp > 0 && !bossBar.hidden) bossBar.hidden = true;
     updateLoot(dt);
 
     // The merchant: a button when close enough.
@@ -506,8 +564,17 @@ export function mount({ root, store, leave }) {
     effects.push({ mesh: ring, age: 0, life, kind: 'ring' });
   }
 
-  function hitEnemy(e, damage) {
+  function hitEnemy(e, raw) {
     if (e.hp <= 0) return;
+    if (e.boss && !fight.active) {
+      // Only inside its ring: step in to fight it.
+      if (!e.immuneShown || performance.now() - e.immuneShown > 1200) {
+        e.immuneShown = performance.now();
+        pop('Step into the ring', e.x, e.height, e.z, 'ar-pop--gold');
+      }
+      return;
+    }
+    const damage = e.dazed > 0 ? Math.round(raw * 1.5) : raw; // a dazed boss takes more
     e.hp -= damage;
     e.flash = 0.12;
     pop(`${damage}`, e.x, e.height, e.z, 'ar-pop--hit');
@@ -550,9 +617,7 @@ export function mount({ root, store, leave }) {
     if (stats.splash) {
       for (const e of shaken) hitEnemy(e, Math.max(1, Math.round(stats.hit * stats.splash.share)));
       addRing(target, colour, stats.splash.radius, 0.35);
-      frame.classList.remove('is-shaking');
-      void frame.offsetWidth;
-      frame.classList.add('is-shaking');
+      shake();
     }
     if (stats.knockback) {
       for (const e of [...hit, ...shaken]) {
@@ -580,11 +645,11 @@ export function mount({ root, store, leave }) {
     gainXp(xpReward(e, e.level, save.level, e.boss));
     if (e.boss) {
       bossDefeated(e);
-    } else {
+    } else if (!e.summoned) {
       const drop = rollDrop(e.kindId, save.weapons, save.misses);
       save.misses = drop.misses;
       if (drop.weapon) foundStaff(drop.weapon);
-      const item = rollEnemyDrop(world.id, { heavy: e.heavy, luck: stats.luck });
+      const item = rollEnemyDrop(world.id, { heavy: e.heavy, luck: stats.luck, cycle: save.cycle });
       if (item) dropLoot(item, e.x, e.z);
     }
     changed = true;
@@ -593,7 +658,7 @@ export function mount({ root, store, leave }) {
   function bossDefeated(e) {
     const first = !save.bosses[world.id];
     save.bosses[world.id] = (save.bosses[world.id] ?? 0) + 1;
-    const drop = rollBossDrop(world.id, save.bossMisses[world.id] ?? 0);
+    const drop = rollBossDrop(world.id, save.bossMisses[world.id] ?? 0, Math.random, save.cycle);
     save.bossMisses[world.id] = drop.misses;
     drop.items.forEach((id, i) => dropLoot(id, e.x + (i - 0.5) * 1.6, e.z + 1));
     bossBar.hidden = true;
@@ -604,15 +669,74 @@ export function mount({ root, store, leave }) {
       showBanner(`${e.name} defeated!`);
       setTimeout(() => showNotice(h('span', null, `The gate to the ${next.name} is open.`)), 1800);
     } else {
-      showBanner(first ? `${e.name} defeated! You have beaten the last boss.` : `${e.name} defeated!`);
+      showBanner(`${e.name} defeated!`);
+      if (first && !next && save.cycle < MAX_CYCLE) setTimeout(() => offerNewGamePlus(), 2600);
     }
     persist();
+  }
+
+  /** After the last boss: the same worlds again, with stronger enemies and stronger loot. */
+  function offerNewGamePlus() {
+    if (panel || !openPanel('ngplus')) return;
+    const round = save.cycle + 1;
+    mountNodes(
+      overlay,
+      h(
+        'div',
+        { class: 'ar-panel ar-panel--small', role: 'dialog', 'aria-label': 'New Game+' },
+        h('h2', { class: 'ar-panel__title' }, 'All bosses defeated!'),
+        h('p', null, `Start New Game+ ${round}: back to the forest, where every enemy is ${45 * round} levels stronger and drops stronger gear. You keep your level, gold, weapons and equipment.`),
+        h('div', { class: 'ar-panel__buttons' }, h('button', { class: 'ar-btn ar-btn--primary', type: 'button', onclick: startNewGamePlus }, `Start New Game+ ${round}`), h('button', { class: 'ar-btn', type: 'button', onclick: closePanel }, 'Not yet')),
+        h('p', { class: 'ar-panel__note' }, 'You can also start it later in the settings.'),
+      ),
+    );
+  }
+
+  async function startNewGamePlus() {
+    if (save.cycle >= MAX_CYCLE) return;
+    closePanel();
+    save.cycle += 1;
+    save.bosses = {};
+    save.bossMisses = {};
+    save.chests = {};
+    save.hp = stats.maxHp;
+    await loadWorld('forest', { x: 0, z: 0, facing: Math.PI });
+    showBanner(`New Game+ ${save.cycle}`);
+  }
+
+  /** New Game+ lifts every enemy by 45 levels per round. */
+  function levelLift() {
+    return 45 * (save.cycle ?? 0);
+  }
+
+  function openLid(model) {
+    model.lid.rotation.x = -1.9;
+    model.glint.visible = false;
+  }
+
+  function openChest(chest) {
+    chest.opened = true;
+    openLid(chest.model);
+    (save.chests[world.id] ??= []).push(chest.id);
+    const loot = chestLoot(world.id, save.cycle);
+    save.gold += loot.gold;
+    pop(`+${loot.gold}`, chest.x, 1.8, chest.z, 'ar-pop--gold');
+    dropLoot(loot.item, chest.x + Math.sin(chest.model.group.rotation.y) * 1.4, chest.z + Math.cos(chest.model.group.rotation.y) * 1.4);
+    showBanner('Treasure chest!');
+    sfx.pickup(true);
+    persist();
+  }
+
+  function shake() {
+    frame.classList.remove('is-shaking');
+    void frame.offsetWidth;
+    frame.classList.add('is-shaking');
   }
 
   function gainXp(amount) {
     save.xp += amount;
     let up = false;
-    while (save.xp >= xpToNext(save.level) && save.level < 50) {
+    while (save.xp >= xpToNext(save.level) && save.level < MAX_LEVEL) {
       save.xp -= xpToNext(save.level);
       save.level += 1;
       up = true;
@@ -630,7 +754,7 @@ export function mount({ root, store, leave }) {
   // ---- loot -----------------------------------------------------------------
 
   function dropLoot(id, x, z) {
-    const item = ITEMS[id];
+    const item = getItem(id);
     const drop = lootDrop(RARITIES[item.rarity].color);
     drop.group.position.set(x, 0, z);
     world.scene.add(drop.group);
@@ -660,7 +784,7 @@ export function mount({ root, store, leave }) {
   }
 
   function pickUp(id) {
-    const item = ITEMS[id];
+    const item = getItem(id);
     if (save.items.includes(id)) {
       const value = sellValue(id);
       save.gold += value;
@@ -737,7 +861,6 @@ export function mount({ root, store, leave }) {
       state: 'idle',
       hitIn: 0.6,
       shootIn: 1,
-      slamIn: SLAM.every,
       rage: 0,
       giveUp: 0,
       flash: 0,
@@ -750,14 +873,43 @@ export function mount({ root, store, leave }) {
     };
   }
 
+  /** A minion called by a boss: fights inside the ring, gives no loot, vanishes after. */
+  function spawnAdd(kindId, x, z, level) {
+    const kind = world.module.kinds[kindId];
+    if (!kind) return null;
+    const e = createEnemy({ id: `add-${Math.random().toString(36).slice(2, 7)}`, camp: 'boss-adds', kind: kindId, level, x, z }, kind);
+    e.summoned = true;
+    e.state = 'chase';
+    e.age = 0;
+    enemies.push(e);
+    return e;
+  }
+
+  function removeEnemy(e) {
+    const i = enemies.indexOf(e);
+    if (i >= 0) enemies.splice(i, 1);
+    for (const obj of [e.holder, e.bar.group, e.label.sprite]) {
+      obj.parent?.remove(obj);
+      dispose(obj);
+    }
+  }
+
   function updateEnemy(e, dt) {
     const me = save.player;
     if (e.state === 'dead') {
       if (e.dying) e.dying += dt;
       e.respawnIn -= dt;
       if (e.respawnIn <= 0 && Math.hypot(me.x - e.homeX, me.z - e.homeZ) > RESPAWN_CLEARANCE) {
-        Object.assign(e, { x: e.homeX, z: e.homeZ, hp: e.maxHp, state: 'idle', dying: 0, age: 0, hitIn: 0.6, slamIn: SLAM.every, rage: 0, giveUp: 0 });
+        Object.assign(e, { x: e.homeX, z: e.homeZ, hp: e.maxHp, state: 'idle', dying: 0, age: 0, hitIn: 0.6, rage: 0, giveUp: 0 });
       }
+      if (e.summoned && e.dying > 0.4) removeEnemy(e);
+      return;
+    }
+    if (e.boss && !fight.active) {
+      // Waits in its ring until the hero steps in (see update()).
+      e.hp = Math.min(e.maxHp, e.hp + e.maxHp * HOME_HEAL * dt);
+      e.state = 'idle';
+      e.bob += dt * 2;
       return;
     }
     const d = distance(e, me);
@@ -777,7 +929,7 @@ export function mount({ root, store, leave }) {
     }
     if (e.state === 'return' && d < e.aggro) provoke(e); // walking home, but still watching
 
-    if (e.state === 'chase') {
+    if (e.state === 'chase' && !e.boss && !e.summoned) {
       // Gives up only when the hero is really gone, or safe in the clearing.
       const heroInClearing = Math.hypot(me.x, me.z) < SAFE_RADIUS - 0.5;
       const g = giveUpTimer(e.giveUp, dt, { distance: d, heroInClearing });
@@ -794,8 +946,10 @@ export function mount({ root, store, leave }) {
       const keepAway = e.ranged ? e.ranged.range * 0.85 : 0;
       const stop = Math.max(reach, keepAway);
       e.rage = nextRage(e.rage, dt, d <= stop + 0.3);
-      if (d > stop) {
-        step(e, me.x, me.z, Math.min(chaseSpeed(e.speed, e.rage) * dt, d - stop));
+      if (e.busy > 0) {
+        // In the middle of a move (charging, dazed, casting): no walking.
+      } else if (d > stop) {
+        step(e, me.x, me.z, Math.min(chaseSpeed(e.speed, e.boss ? 0 : e.rage) * dt, d - stop));
         // The clearing is safe: enemies stop at its edge.
         const r = Math.hypot(e.x, e.z);
         const edge = SAFE_RADIUS + e.radius;
@@ -818,15 +972,7 @@ export function mount({ root, store, leave }) {
           hurtPlayer(e.damage);
         }
       }
-      if (e.boss) {
-        e.slamIn -= dt;
-        if (e.slamIn <= 0) {
-          e.slamIn = SLAM.every;
-          startSlam(e);
-        }
-        bossBar.hidden = false;
-      }
-      e.facing = Math.atan2(me.x - e.x, me.z - e.z);
+      if (!e.busy) e.facing = Math.atan2(me.x - e.x, me.z - e.z);
     } else if (e.state === 'return') {
       // Walks home with the damage it has taken; heals only once it is back (see idle).
       if (fromHome < 0.3) {
@@ -838,6 +984,7 @@ export function mount({ root, store, leave }) {
     }
     pushOut(e, e.radius, world.obstacles);
     keepInWorld(e, e.radius);
+    if ((e.boss || e.summoned) && fight.active) fight.confine(e, e.boss ? e.radius * 0.6 : e.radius);
     e.bob += dt * 8;
   }
 
@@ -871,14 +1018,17 @@ export function mount({ root, store, leave }) {
   // Enemy shots fly straight at where the hero was: keep moving to dodge them.
   function shoot(e) {
     const r = e.ranged;
-    const mesh = enemyShot(r.colour, r.size);
-    const y = e.height * 0.55 * (e.boss ? 0.7 : 1);
-    mesh.position.set(e.x, y, e.z);
-    world.scene.add(mesh);
     const dx = save.player.x - e.x;
     const dz = save.player.z - e.z;
     const d = Math.hypot(dx, dz) || 1;
-    shots.push({ mesh, vx: (dx / d) * r.speed, vz: (dz / d) * r.speed, left: (r.range + 3) / r.speed, damage: Math.round(e.damage * (e.boss ? 0.8 : 1)) });
+    fireShot({ x: e.x, z: e.z, dx: dx / d, dz: dz / d, speed: r.speed, colour: r.colour, size: r.size, damage: e.damage, range: r.range + 3, y: e.height * 0.55 });
+  }
+
+  function fireShot({ x, z, dx, dz, speed, colour, size, damage, range, y = 1 }) {
+    const mesh = enemyShot(colour, size);
+    mesh.position.set(x, y, z);
+    world.scene.add(mesh);
+    shots.push({ mesh, vx: dx * speed, vz: dz * speed, left: range / speed, damage });
   }
 
   function updateShots(dt) {
@@ -894,32 +1044,6 @@ export function mount({ root, store, leave }) {
         remove(shots, s);
       } else if (s.left <= 0 || world.obstacles.some((o) => Math.abs(o.x - p.x) < o.r && Math.abs(o.z - p.z) < o.r)) {
         remove(shots, s);
-      }
-    }
-  }
-
-  // A boss's slam: a red circle where the hero stands fills up, then hits.
-  function startSlam(e) {
-    const warn = slamWarning(SLAM.radius);
-    warn.group.position.set(save.player.x, 0, save.player.z);
-    world.scene.add(warn.group);
-    slams.push({ group: warn.group, fill: warn.fill, x: save.player.x, z: save.player.z, age: 0, damage: e.slamDamage, colour: world.module.look.flame });
-  }
-
-  function updateSlams(dt) {
-    for (const s of [...slams]) {
-      s.age += dt;
-      const t = Math.min(1, s.age / SLAM.warn);
-      s.fill.scale.setScalar(Math.max(0.01, t));
-      s.fill.material.opacity = 0.2 + t * 0.3;
-      if (s.age >= SLAM.warn) {
-        if (Math.hypot(save.player.x - s.x, save.player.z - s.z) < SLAM.radius + PLAYER_RADIUS * 0.5) hurtPlayer(s.damage);
-        addRing(s, s.colour, SLAM.radius * 1.2, 0.45);
-        sfx.slam();
-        frame.classList.remove('is-shaking');
-        void frame.offsetWidth;
-        frame.classList.add('is-shaking');
-        remove(slams, s);
       }
     }
   }
@@ -961,7 +1085,7 @@ export function mount({ root, store, leave }) {
     save.hp = stats.maxHp;
     save.player = { x: 0, z: 0, facing: Math.PI };
     for (const e of enemies) if (e.state === 'chase') e.state = 'return';
-    for (const s of [...slams]) remove(slams, s);
+    fight.reset();
     for (const s of [...shots]) remove(shots, s);
     bossBar.hidden = true;
     camera.position.set(0, 0, 0).addScaledVector(CAMERA_OFFSET, zoom);
@@ -980,6 +1104,7 @@ export function mount({ root, store, leave }) {
     if (code === 'KeyP') return openSettings(), true;
     if (code === 'KeyI' || code === 'KeyH') return openHero(), true;
     if (code === 'KeyE' && !interact.hidden) return openShop(), true;
+    if (code === 'KeyM') return openMap(), true;
     return false;
   }
 
@@ -997,9 +1122,9 @@ export function mount({ root, store, leave }) {
   });
 
   function closePanel() {
+    panelCleanup?.();
+    panelCleanup = null;
     panel = null;
-    cameraShift = 0;
-    overlay.classList.remove('is-docked');
     overlay.hidden = true;
     overlay.replaceChildren();
     last = performance.now();
@@ -1042,7 +1167,7 @@ export function mount({ root, store, leave }) {
 
   function openShop() {
     if (!openPanel('shop')) return;
-    renderShop(overlay, {
+    panelCleanup = renderShop(overlay, {
       save,
       actions: {
         close: closePanel,
@@ -1075,9 +1200,7 @@ export function mount({ root, store, leave }) {
           refreshStats();
           persist();
         },
-        preview(on) {
-          cameraShift = on ? 4.2 : 0;
-        },
+        look: () => currentLook(),
       },
     });
   }
@@ -1089,8 +1212,10 @@ export function mount({ root, store, leave }) {
       message,
       settings: { sound: settings.sound, map: settings.map },
       fullscreen: { supported: Boolean(document.fullscreenEnabled), active: Boolean(document.fullscreenElement) },
+      newGamePlus: save.bosses.volcano && save.cycle < MAX_CYCLE ? { round: save.cycle + 1 } : null,
       actions: {
         close: closePanel,
+        newGamePlus: () => startNewGamePlus(),
         setSound(on) {
           store.setSetting('arenaSound', on);
           setSound(on);
@@ -1212,14 +1337,14 @@ export function mount({ root, store, leave }) {
     if (!panel) world.update?.(dt, me);
 
     // The camera follows smoothly; the sun's shadow box follows the hero.
-    const bossFight = boss && boss.state === 'chase' && distance(boss, me) < 22;
+    const bossFight = fight?.active;
     zoom += (Math.min(2.8, baseZoom * (bossFight ? 1.25 : 1)) - zoom) * (1 - Math.exp(-dt * 2));
     cameraOffset.copy(CAMERA_OFFSET).multiplyScalar(zoom);
     // The fog starts counting from the camera: move it back as the camera does.
     const extra = (zoom - 1) * CAMERA_OFFSET.length();
     world.scene.fog.near = world.fog.near + extra;
     world.scene.fog.far = world.fog.far + extra;
-    tmp.set(me.x, 0, me.z + cameraShift).add(cameraOffset);
+    tmp.set(me.x, 0, me.z).add(cameraOffset);
     camera.position.lerp(tmp, 1 - Math.exp(-dt * 6));
     camera.lookAt(camera.position.x - cameraOffset.x, 0.8, camera.position.z - cameraOffset.z);
     const off = world.sun.userData.offset;
@@ -1235,7 +1360,7 @@ export function mount({ root, store, leave }) {
     }
     frameCount += 1;
     if (settings.map && frameCount % 6 === 0) {
-      drawMap({ enemies: enemies.filter((e) => !e.boss), boss, gates: world.gates, merchant: world.merchant ? MERCHANT : null, hero: me, level: save.level, tint: world.info.color });
+      drawMap(mapView(true, 30));
     }
   }
 
@@ -1299,6 +1424,27 @@ export function mount({ root, store, leave }) {
         e.bar.group.quaternion.copy(camera.quaternion);
       }
     }
+  }
+
+  function mapView(follow, radius) {
+    return { grid: explored, layout: world.layout, enemies: enemies.filter((e) => !e.boss), boss, gates: world.gates, chests: world.chests, merchant: world.merchant ? MERCHANT : null, hero: save.player, level: save.level, tint: world.info.color, liquid: world.module.look.liquid, follow, radius };
+  }
+
+  /** The big map: the whole world as far as it is explored. */
+  function openMap() {
+    if (!openPanel('map')) return;
+    const size = Math.max(200, Math.min(overlay.clientWidth - 60, overlay.clientHeight - 150, 560));
+    const canvas = h('canvas', { class: 'ar-bigmap', style: { width: `${size}px`, height: `${size}px` }, role: 'img', 'aria-label': `Map of the ${world.info.name}` });
+    mountNodes(
+      overlay,
+      h(
+        'div',
+        { class: 'ar-panel ar-mappanel', role: 'dialog', 'aria-label': 'Map' },
+        panelHead({ title: worldText.textContent, meta: 'Walk around to fill in the map. Gold: chests not yet opened.', onClose: closePanel }),
+        canvas,
+      ),
+    );
+    createMap(canvas, size)(mapView(false, 66));
   }
 
   // ---- respawn countdown per camp -------------------------------------------
@@ -1469,6 +1615,21 @@ export function mount({ root, store, leave }) {
       world?.scene.traverse(() => (n += 1));
       return n;
     },
+    get fight() {
+      return fight && { active: fight.active, phase: fight.phase, adds: fight.adds.length };
+    },
+    get chests() {
+      return world?.chests.map((c) => ({ id: c.id, x: c.x, z: c.z, opened: c.opened }));
+    },
+    get layout() {
+      return world?.layout;
+    },
+    get obstacles() {
+      return world?.obstacles;
+    },
+    newGamePlus: () => startNewGamePlus(),
+    revealMap: () => explored.fill(1),
+    openMap: () => openMap(),
     get zoom() {
       return zoom;
     },

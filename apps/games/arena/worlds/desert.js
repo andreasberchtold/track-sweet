@@ -2,7 +2,7 @@
 // cacti and an oasis. Scorpions (fast), mummies (slow and tough) and cobras
 // that spit from a distance; the Sand Pharaoh guards the gate to the peaks.
 
-import { THREE, edgeRing, ground, instanced, mat, mesh, glow, particles, patch, scatter, seeded, setupScene, smooth, SAFE_RADIUS } from './common.js';
+import { THREE, edgeRing, ground, instanced, mat, mesh, glow, particles, patch, scatter, seeded, setupScene, smooth, SAFE_RADIUS, buildTerrain, decorAvoid } from './common.js';
 
 export const look = { stone: '#c9a87a', flame: '#ffcf6a' };
 
@@ -44,9 +44,10 @@ export const boss = {
   height: 5,
   anim: 'stomp',
   model: () => pharaoh(),
+  kit: { moves: [{ type: 'volley', phase: 1 }, { type: 'slam', phase: 1 }, { type: 'summon', phase: 2, count: 2 }, { type: 'burst', phase: 3, count: 12 }], summon: 'scorpion', pool: { colour: '#e2b45a', slow: 0.5 } },
 };
 
-export function build(scene) {
+export function build(scene, layout) {
   const sun = setupScene(scene, { sky: '#f1d4a0', fogColor: '#efcf98', fog: [30, 64], hemi: ['#fff3d6', '#c8a46a', 1.5], sun: ['#fff0c8', 2.9], sunDir: [16, 18, 4] });
   const rng = seeded(21);
   const sand = new THREE.Color('#e3c48c');
@@ -68,19 +69,22 @@ export function build(scene) {
     { hills: 0.9 },
   );
 
-  const obstacles = [];
-  const avoid = [{ x: 0, z: -36, r: 11 }, { x: 0, z: -44.5, r: 4 }, { x: 15, z: 9, r: 5 }];
+  // Sandstone mesas, a dry canyon with a rope bridge, and the oasis at its end.
+  const { obstacles } = buildTerrain(scene, layout, { cliff: '#c9a274', cap: '#e2c48e', band: '#b08758', shape: 'mesa', river: { colour: '#3a2818', shore: '#a37b4c', rough: 1 }, lake: { colour: '#3fa7b8', shore: '#d9c38c' }, bridge: '#8a6a44' }, rng);
+  if (layout.landmark) temple(scene, layout.landmark);
+  const oasis = layout.lakeCentre;
+  const avoid = decorAvoid(layout);
   const stone = mat('#cfae7c', { roughness: 0.95 });
 
   // Columns, some broken short.
-  const columns = scatter(rng, 26, { obstacles, avoid, size: [0.8, 1.2], radius: 0.5, spacing: 2 });
+  const columns = scatter(rng, 45, { obstacles, avoid, size: [0.8, 1.2], radius: 0.5, spacing: 2 });
   instanced(scene, new THREE.CylinderGeometry(0.42, 0.48, 1, 10).translate(0, 0.5, 0), stone, columns, (c) => ({ scale: [c.size, 1 + c.tilt * 3.2, c.size], rot: [0, c.turn, (c.shade - 0.5) * 0.1] }), { receive: true });
   instanced(scene, new THREE.BoxGeometry(1.2, 0.3, 1.2), stone, columns.filter((c) => c.tilt > 0.6), (c) => ({ y: 1 + c.tilt * 3.2 + 0.15, scale: [c.size, 1, c.size] }));
   // Wall pieces.
-  const walls = scatter(rng, 18, { obstacles, avoid, size: [1, 1.6], radius: 1.1, spacing: 2.5 });
+  const walls = scatter(rng, 26, { obstacles, avoid, size: [1, 1.6], radius: 1.1, spacing: 2.5 });
   instanced(scene, new THREE.BoxGeometry(2.6, 1, 0.7).translate(0, 0.5, 0), stone, walls, (w) => ({ scale: [w.size, 0.8 + w.tilt * 1.6, 1] }), { receive: true });
   // Cacti: a trunk and two arms.
-  const cacti = scatter(rng, 34, { obstacles, avoid, size: [0.8, 1.3], radius: 0.35 });
+  const cacti = scatter(rng, 60, { obstacles, avoid, size: [0.8, 1.3], radius: 0.35 });
   const green = mat('#5f8a3e');
   instanced(scene, new THREE.CylinderGeometry(0.22, 0.26, 2.4, 7).translate(0, 1.2, 0), green, cacti, () => ({}));
   instanced(scene, new THREE.CylinderGeometry(0.14, 0.14, 0.9, 6).translate(0, 0.45, 0), green, cacti.flatMap((c) => [{ ...c, side: 1 }, { ...c, side: -1 }]), (c) => {
@@ -89,13 +93,10 @@ export function build(scene) {
     const off = 0.38 * c.size * c.side;
     return { x: c.x + off * cos, z: c.z - off * sin, y: (c.side > 0 ? 0.9 : 1.3) * c.size, scale: [c.size, c.size, c.size] };
   });
-  // The oasis: water and palms.
-  const water = new THREE.Mesh(new THREE.CircleGeometry(3, 28), new THREE.MeshStandardMaterial({ color: '#3fa7b8', roughness: 0.15, metalness: 0.1 }));
-  water.rotation.x = -Math.PI / 2;
-  water.position.set(15, 0.03, 9);
-  scene.add(water);
-  obstacles.push({ x: 15, z: 9, r: 2.6 });
-  const palms = [0, 1, 2, 3].map((i) => ({ x: 15 + Math.cos(i * 1.7 + 0.4) * 3.8, z: 9 + Math.sin(i * 1.7 + 0.4) * 3.8, size: 1 + (i % 2) * 0.25, turn: i, shade: 0, tilt: 0 }));
+  // Palms round the oasis (the water itself is part of the terrain).
+  const palms = [0, 1, 2, 3, 4, 5]
+    .map((i) => ({ x: oasis.x + Math.cos(i * 1.1 + 0.4) * 6.8, z: oasis.z + Math.sin(i * 1.1 + 0.4) * 6.8, size: 1 + (i % 2) * 0.25, turn: i, shade: 0, tilt: 0 }))
+    .filter((p) => obstacles.every((o) => Math.hypot(o.x - p.x, o.z - p.z) > o.r + 0.6));
   palms.forEach((p) => obstacles.push({ x: p.x, z: p.z, r: 0.3 }));
   instanced(scene, new THREE.CylinderGeometry(0.13, 0.2, 3.6, 6).translate(0, 1.8, 0), mat('#8a6a44'), palms, (p) => ({ rot: [0.12, p.turn, 0.08] }));
   const leaves = palms.flatMap((p) => [0, 1, 2, 3, 4, 5].map((k) => ({ ...p, k })));
@@ -118,6 +119,25 @@ export function build(scene) {
 
   const dust = particles(scene, { count: 160, colour: '#f6e2b8', size: 0.16, fall: -0.15, drift: 1.4, opacity: 0.55 });
   return { sun, obstacles, update: (dt, hero) => dust.update(dt, hero.x, hero.z) };
+}
+
+/** The landmark: a stepped temple with a golden tip. */
+function temple(scene, { x, z }) {
+  const stone = mat('#d2b07e', { roughness: 0.95 });
+  [[5.2, 0], [4, 1.1], [2.8, 2.2]].forEach(([w, y]) => {
+    const step = mesh(new THREE.BoxGeometry(w, 1.1, w).translate(0, 0.55, 0), stone, x, y, z);
+    step.rotation.y = 0.3;
+    step.castShadow = step.receiveShadow = true;
+    scene.add(step);
+  });
+  const shrine = mesh(new THREE.BoxGeometry(1.5, 1.4, 1.5).translate(0, 0.7, 0), mat('#b08758'), x, 3.3, z);
+  shrine.rotation.y = 0.3;
+  scene.add(shrine, mesh(new THREE.ConeGeometry(0.75, 1.1, 4), glow('#ffd25a'), x, 5.25, z));
+  for (const side of [-1, 1]) {
+    const ox = x + Math.cos(0.3) * side * 3.4;
+    const oz = z - Math.sin(0.3) * side * 3.4;
+    scene.add(mesh(new THREE.CylinderGeometry(0.28, 0.4, 4.2, 4).translate(0, 2.1, 0), stone, ox, 0, oz));
+  }
 }
 
 // ---- figures --------------------------------------------------------------------------

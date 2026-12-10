@@ -10,5 +10,5 @@ export function summary({ store }) {
   const save = normalizeSave(store.get('plays', SAVE_ID));
   if (!save) return 'Not played yet';
   const upgrade = save.weapons[save.equipped];
-  return `Level ${save.level} in the ${worldInfo(save.world).name}, ${WEAPONS[save.equipped].name}${upgrade ? ` +${upgrade}` : ''}, ${formatTime(save.playTime)} played`;
+  return `Level ${save.level} in the ${worldInfo(save.world).name}${save.cycle ? ` (New Game+ ${save.cycle})` : ''}, ${WEAPONS[save.equipped].name}${upgrade ? ` +${upgrade}` : ''}, ${formatTime(save.playTime)} played`;
 }
