@@ -15,7 +15,6 @@ import * as THREE from '../lib/three/three.module.min.js';
 import { h, mount as mountNodes } from '../../../core/dom.js';
 import { downloadJSON } from '../../../core/util.js';
 import {
-  ATTACK_SLOW,
   BOSS_RESPAWN,
   HOME_HEAL,
   MAX_LEVEL,
@@ -204,7 +203,6 @@ export function mount({ root, store, leave }) {
   let changed = false;
   let celebrateOnClose = null;
   let panelCleanup = null; // frees what a screen holds (the merchant's 3D figure)
-  let slowFor = 0; // seconds the hero is still slowed after attacking
   let swingT = 0; // time left of the current melee swing
   let shownWeapon = null;
   let zoom = 1; // how far the camera stands back (fitted to the screen; more in a boss fight)
@@ -459,8 +457,7 @@ export function mount({ root, store, leave }) {
         moved = true;
         hint.hidden = true;
       }
-      // Right after an attack the hero is slower: no endless shooting while running away.
-      const speed = stats.speed * (slowFor > 0 ? ATTACK_SLOW.factor : 1) * (poolSlow.left > 0 ? poolSlow.factor : 1);
+      const speed = stats.speed * (poolSlow.left > 0 ? poolSlow.factor : 1); // a boss's pool slows
       me.x += dir.x * speed * dt;
       me.z += dir.z * speed * dt;
       pushOut(me, PLAYER_RADIUS, world.obstacles);
@@ -491,12 +488,10 @@ export function mount({ root, store, leave }) {
 
     // Attack whatever is nearest and in reach.
     cooldown -= dt;
-    slowFor -= dt;
     swingT = Math.max(0, swingT - dt);
     const targets = stats.melee ? nearestN(me, enemies.filter((e) => distance(me, e) <= stats.range + e.radius), Infinity, 1) : nearestN(me, enemies, stats.range, stats.targets);
     if (targets.length && cooldown <= 0) {
       cooldown = stats.cooldown;
-      slowFor = ATTACK_SLOW.time;
       if (stats.melee) swing(targets[0]);
       else attack(targets);
     }

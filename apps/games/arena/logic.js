@@ -77,7 +77,6 @@ export function bossStats(kind, level) {
 // heals only once it is back at its camp.
 
 export const RAGE = { build: 6, max: 1.2, cool: 2 }; // seconds to full anger, extra speed at full anger, cooling per second in reach
-export const ATTACK_SLOW = { factor: 0.6, time: 0.6 }; // hero speed right after attacking, for how long
 export const GIVE_UP = { distance: 24, after: 3, clearing: 2 }; // metres, seconds far away, seconds with the hero in the clearing
 export const HOME_HEAL = 0.1; // share of health per second, only at home and calm
 

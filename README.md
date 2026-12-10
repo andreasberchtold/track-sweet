@@ -329,9 +329,8 @@ boss).
 
 Chasing: an enemy that is after you keeps going. The longer it cannot
 reach you, the angrier it gets (it glows red) and the faster it runs, up
-to a bit more than twice its speed. Right after each attack the hero moves
-slower for a moment, so shooting while running away works for a while,
-not forever. An enemy gives up only when you are really gone (more than
+to a bit more than twice its speed, so it catches up with a hero who
+keeps running away while shooting. An enemy gives up only when you are really gone (more than
 24 m away for 3 seconds) or back in the safe clearing (2 seconds; enemies
 stop at its edge). It then walks home with the damage it has taken, can be
 attacked again on the way (coming close wakes it again), and heals only
