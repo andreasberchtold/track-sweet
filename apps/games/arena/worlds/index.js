@@ -16,7 +16,7 @@ export const WORLDS = [
   { id: 'volcano', name: 'Volcanic Wastes', levels: [37, 45], boss: 'The Magma Lord', bossLevel: 48, color: '#ff6a2a', load: () => import('./volcano.js') },
 ];
 
-import { worldLayout } from '../layout.js';
+import { PLATEAU, worldLayout } from '../layout.js';
 
 export const WORLD_IDS = WORLDS.map((w) => w.id);
 
@@ -79,7 +79,7 @@ export function campAvoid(layout) {
     ...layout.walls.map((w) => ({ x: w.x, z: w.z, r: w.r + 2.2 })),
     ...layout.passes.map((p) => ({ x: p.x, z: p.z, r: p.r + 1.5 })),
     ...layout.chests.map((c) => ({ x: c.x, z: c.z, r: 4 })),
-    { x: layout.boss.x, z: layout.boss.z, r: 13 },
+    { x: layout.boss.x, z: layout.boss.z, r: PLATEAU + 1.5 },
     { x: layout.gate.x, z: layout.gate.z, r: 5 },
     { ...HOME_GATE, r: 4 },
   ];

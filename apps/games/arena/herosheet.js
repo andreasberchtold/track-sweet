@@ -1,7 +1,9 @@
-// The Hero screen (gameplay, pauses the game). Two tabs:
-//   Equipment  the five slots; per slot what you own and what it would
-//              change. Weapons are upgraded here: the card shows exactly
-//              what the next step does, and the upgrade gets a celebration.
+// The Hero screen (gameplay, pauses the game). Three tabs:
+//   Equipment  a turnable 3D figure of the hero and the five slots; per slot
+//              what you own and what it would change. Weapons are upgraded
+//              here: the card shows exactly what the next step does, and the
+//              upgrade gets a celebration.
+//   Looks      which item's look each slot shows (the same as at the merchant).
 //   Stats      the hero's numbers, bonuses from equipment, progress.
 
 import { h, mount } from '../../../core/dom.js';
@@ -12,6 +14,7 @@ import { MAX_UPGRADE, WEAPONS, WEAPON_ORDER, describeWeapon, isMelee, upgradeCos
 import { WORLDS, worldInfo } from './worlds/index.js';
 import { lookColour, slotIcon } from './icons.js';
 import { panelHead, tabs } from './ui.js';
+import { heroFigure, looksChooser } from './looks.js';
 
 const NAMES = { ...SLOT_NAMES, staff: 'Weapon' };
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -19,7 +22,9 @@ let lastTab = 'gear'; // remembered while the page is open
 
 /**
  * ctx: { save, slot (to open), highlight (item id to point at), actions:
- * { close, equip(slot, id|null), equipStaff(id), upgrade(weapon) -> bool } }
+ * { close, equip(slot, id|null), equipStaff(id), upgrade(weapon) -> bool,
+ * setLook(slot, id|null|'none'), look() -> the look shown } }. Returns a
+ * clean-up function (frees the 3D figure).
  */
 export function renderHeroSheet(container, ctx) {
   const { save, actions } = ctx;
@@ -27,6 +32,7 @@ export function renderHeroSheet(container, ctx) {
   let slot = ctx.slot ?? 'staff';
   let weaponShown = save.equipped;
   const highlight = ctx.highlight;
+  const figure = heroFigure(save, actions.look);
 
   function draw(animate = null) {
     const scroll = container.querySelector('.ar-panel__body')?.scrollTop ?? 0;
@@ -47,16 +53,18 @@ export function renderHeroSheet(container, ctx) {
         tabs(
           [
             ['gear', 'Equipment'],
+            ['looks', 'Looks'],
             ['stats', 'Stats'],
           ],
           tab,
           (t) => {
             tab = lastTab = t;
+            if (t === 'stats') figure.dispose(); // no 3D figure there
             draw();
           },
           'Hero',
         ),
-        h('div', { class: 'ar-panel__body' }, tab === 'gear' ? gearTab(animate) : statsTab()),
+        h('div', { class: 'ar-panel__body' }, tab === 'gear' ? gearTab(animate) : tab === 'looks' ? looksTab() : statsTab()),
       ),
     );
     if (sameView) container.querySelector('.ar-panel__body').scrollTop = scroll;
@@ -69,8 +77,21 @@ export function renderHeroSheet(container, ctx) {
     return h(
       'div',
       { class: 'ar-hero__gear' },
+      figure.element('small'),
       h('div', { class: 'ar-hero__slots', role: 'tablist', 'aria-label': 'Slots' }, ['staff', ...SLOTS].map(slotTile)),
       slot === 'staff' ? weaponDetail(animate) : itemDetail(slot),
+    );
+  }
+
+  // ---- Looks tab ------------------------------------------------------------
+
+  function looksTab() {
+    return h(
+      'div',
+      { class: 'ar-looks' },
+      h('p', { class: 'ar-panel__note' }, 'Wear one item for its stats, show another. Looks cost nothing.'),
+      figure.element(),
+      looksChooser(save, { setLook: actions.setLook, redraw: () => draw() }),
     );
   }
 
@@ -401,6 +422,7 @@ export function renderHeroSheet(container, ctx) {
 
   draw();
   if (highlight) container.querySelector('.is-highlight')?.scrollIntoView({ block: 'center' });
+  return () => figure.dispose();
 }
 
 /** Numbers roll from data-from to data-to (decimals and a unit like " %" kept). */

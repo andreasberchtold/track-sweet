@@ -285,7 +285,7 @@ test('world layout: cliffs, a river with a bridge, a landmark; the boss and ever
     for (const t of [l.boss, l.gate, ...l.chests]) assert.ok(reachable(l, t), `seed ${seed}: ${t.id ?? 'boss or gate'} cannot be reached`);
     // The plateau is closed but for its pass: the boss is only reached through it.
     const pass = l.passes[0];
-    assert.ok(!reachable({ walls: [...l.walls, { ...pass, r: 4.5 }] }, l.boss), `seed ${seed}: the plateau has another way in`);
+    assert.ok(!reachable({ walls: [...l.walls, { ...pass, r: 6 }] }, l.boss), `seed ${seed}: the plateau has another way in`);
     // Nothing blocks the clearing.
     assert.ok(l.walls.every((w) => Math.hypot(w.x, w.z) - w.r > SAFE_RADIUS + 2), `seed ${seed}: something in the clearing`);
   }

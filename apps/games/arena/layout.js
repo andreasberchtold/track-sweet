@@ -18,10 +18,10 @@
 
 import { SAFE_RADIUS, WORLD_RADIUS, seeded } from './logic.js';
 
-export const ARENA_RADIUS = 8; // the boss's ring of stones
-const BOSS_R = 52;
+export const ARENA_RADIUS = 11; // the boss's ring of stones
+export const PLATEAU = 17; // radius of the cliffs round the boss
+const BOSS_R = 47;
 const GATE_R = 62.5;
-const PLATEAU = 12.5; // radius of the cliffs round the boss
 const STEP = 1.5; // metres between cliff pieces
 const TAU = Math.PI * 2;
 
@@ -61,14 +61,14 @@ function attempt(rng) {
   const n = Math.round((TAU * PLATEAU) / STEP);
   for (let i = 0; i < n; i += 1) {
     const a = (i / n) * TAU;
-    if (Math.abs(Math.atan2(Math.sin(a - entry), Math.cos(a - entry))) < 0.42) continue;
+    if (Math.abs(Math.atan2(Math.sin(a - entry), Math.cos(a - entry))) < 0.32) continue;
     const p = { x: boss.x + Math.cos(a) * PLATEAU, z: boss.z + Math.sin(a) * PLATEAU };
     if (!inside(p)) continue;
     const piece = { ...p, r: 1.35, kind: 'cliff', h: 4.6 + height(i * 0.4) * 1.4 };
     walls.push(piece);
     plateau.push(piece);
   }
-  const pass = { x: boss.x + Math.cos(entry) * PLATEAU, z: boss.z + Math.sin(entry) * PLATEAU, r: 4 };
+  const pass = { x: boss.x + Math.cos(entry) * PLATEAU, z: boss.z + Math.sin(entry) * PLATEAU, r: 5 };
 
   // The river: from the edge of the world inwards, bending, into a lake.
   const riverAngle = bossAngle + (rng() < 0.5 ? -1 : 1) * (1.9 + rng() * 0.9);

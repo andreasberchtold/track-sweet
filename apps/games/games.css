@@ -1256,6 +1256,15 @@ body.gm-fullscreen .pa-toasts {
   overflow: hidden;
 }
 
+.ar-forge,
+.ar-forge > * {
+  min-width: 0;
+}
+
+.ar-forge .ar-btn {
+  white-space: normal;
+}
+
 .ar-forge__head {
   position: relative;
   display: grid;
@@ -1491,6 +1500,17 @@ body.gm-fullscreen .pa-toasts {
   list-style: none;
 }
 
+.ar-list > *,
+.ar-hero__detail > * {
+  min-width: 0;
+}
+
+.ar-hero__detail,
+.ar-hero__gear,
+.ar-looks {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .ar-item {
   display: flex;
   align-items: center;
@@ -1617,10 +1637,9 @@ body.gm-fullscreen .pa-toasts {
 }
 
 .ar-looks__options {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
   gap: 6px;
-  overflow-x: auto;
-  padding-bottom: 4px;
 }
 
 .ar-look {
@@ -1628,7 +1647,7 @@ body.gm-fullscreen .pa-toasts {
   flex: none;
   justify-items: center;
   gap: 4px;
-  width: 84px;
+  min-width: 0;
   padding: 8px 4px;
   border: 1px solid var(--ar-line);
   border-radius: 12px;
@@ -2027,11 +2046,17 @@ body.gm-fullscreen .pa-toasts {
 /* The merchant's 3D figure: drag to turn it. */
 .ar-preview {
   position: relative;
+  width: 100%;
+  min-width: 0;
   height: 210px;
   flex: none;
   border-radius: 16px;
   background: radial-gradient(circle at 50% 70%, rgb(143 123 255 / 0.28), rgb(255 255 255 / 0.03) 70%);
   overflow: hidden;
+}
+
+.ar-preview--small {
+  height: 150px;
 }
 
 .ar-preview::after {
@@ -2045,6 +2070,9 @@ body.gm-fullscreen .pa-toasts {
 }
 
 .ar-preview__canvas {
+  /* Out of the flow: the canvas's own pixel size must never widen the screen. */
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;

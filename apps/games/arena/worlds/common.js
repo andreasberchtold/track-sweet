@@ -346,11 +346,11 @@ export function bossArena(scene, { x, z, angle }, { stone = '#7d7a86', flame = '
   const obstacles = [];
   const rock = mat(stone, { roughness: 0.95 });
   const geo = new THREE.BoxGeometry(0.9, 2.6, 0.6);
-  const n = 12;
+  const n = 18;
   for (let i = 0; i < n; i += 1) {
     const a = angle + (i / n) * Math.PI * 2 + Math.PI / n;
     const d = Math.abs(Math.atan2(Math.sin(a - angle), Math.cos(a - angle)));
-    if (d < 0.3 || d > Math.PI - 0.3) continue; // the two openings
+    if (d < 0.22 || d > Math.PI - 0.22) continue; // the two openings
     const sx = x + Math.cos(a) * (radius + 0.6);
     const sz = z + Math.sin(a) * (radius + 0.6);
     const m = mesh(geo, rock, sx, 1.2, sz);
@@ -364,7 +364,7 @@ export function bossArena(scene, { x, z, angle }, { stone = '#7d7a86', flame = '
   const fireGeo = new THREE.ConeGeometry(0.32, 0.8, 6);
   const fire = glow(flame);
   for (const side of [-1, 1]) {
-    const a = angle + Math.PI + side * 0.42; // either side of the way in
+    const a = angle + Math.PI + side * 0.3; // either side of the way in
     const bx = x + Math.cos(a) * (radius + 1.4);
     const bz = z + Math.sin(a) * (radius + 1.4);
     scene.add(mesh(new THREE.CylinderGeometry(0.15, 0.2, 1.1, 6), rock, bx, 0.55, bz), mesh(bowlGeo, rock, bx, 1.3, bz), mesh(fireGeo, fire, bx, 1.85, bz));
@@ -493,7 +493,7 @@ export function decorAvoid(layout) {
   return [
     ...layout.passes.map((p) => ({ x: p.x, z: p.z, r: p.r + 0.5 })),
     ...layout.chests.map((c) => ({ x: c.x, z: c.z, r: 2.5 })),
-    { x: layout.boss.x, z: layout.boss.z, r: 12 },
+    { x: layout.boss.x, z: layout.boss.z, r: 15.5 }, // the plateau (its cliffs are at 17)
     { x: layout.gate.x, z: layout.gate.z, r: 4 },
     ...(layout.landmark ? [{ x: layout.landmark.x, z: layout.landmark.z, r: layout.landmark.r + 3 }] : []),
   ];

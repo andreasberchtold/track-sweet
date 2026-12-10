@@ -361,18 +361,19 @@ New Game+: after beating the last boss, start the same five worlds again
 more each round), and bosses and chests come back. Level, gold, weapons
 and equipment are kept.
 
-Hero screen ("Hero", or I). Gameplay only, in two tabs; ✕, Esc or a tap
+Hero screen ("Hero", or I). Gameplay only, in three tabs; ✕, Esc or a tap
 beside it closes it (the same for the merchant and the settings). The
 screens keep their size; only their content scrolls.
-"Equipment" has five slots (weapon, hat, robe, boots, amulet) and per slot
-what you own. Equipment has a rarity (common, rare, epic, legendary) and
+"Equipment" shows the hero as a 3D figure (drag to turn it) above five
+slots (weapon, hat, robe, boots, amulet) and per slot what you own. Equipment has a rarity (common, rare, epic, legendary) and
 fixed stats (health, power, attack speed, move speed, regeneration, luck),
 shown against what you wear in green and red. Every item also changes how
 the mage looks. Weapons are upgraded here with gold, up to +10: the card
 shows exactly what the next step gives in numbers (damage per hit, attacks
 per second, damage per second, and on some steps one more target, a bigger
 splash or one more lightning jump, marked "New"), and an upgrade gets a
-flash, sparks, a chime and the new numbers counting up. "Stats" shows the
+flash, sparks, a chime and the new numbers counting up. "Looks" lets any item you own lend its look to a slot (the
+same as at the merchant). "Stats" shows the
 hero's numbers with the weapon in hand, bonuses from equipment and
 progress.
 
@@ -422,7 +423,8 @@ landmark, chests and boss plateau, seeded and checked to be reachable),
 `worlds/index.js` (the list of worlds and where gates are). The boss fights
 are in `bossfight.js` (moves, phases, warnings, the sealed ring). 3D:
 `models.js` (the hero and its looks, effects, chests), `preview.js` (the
-turnable hero figure), `worlds/common.js` (ground, the terrain from the
+turnable hero figure) and `looks.js` (choosing looks, used by the Hero
+screen and the merchant), `worlds/common.js` (ground, the terrain from the
 layout, instanced decorations, particles, gates, the boss arena, the
 merchant) and
 one file per world (`worlds/forest.js`, ...) with its scene, enemy figures

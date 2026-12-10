@@ -136,6 +136,10 @@ def main():
             height = hero.bounding_box()["height"]
             hero.locator(".ar-slot").nth(2).click()
             assert hero.bounding_box()["height"] == height, "the Hero screen changed its height"
+            expect(hero.locator(".ar-preview canvas")).to_be_visible()  # the hero in 3D above the slots
+            hero.get_by_role("tab", name="Looks").click()
+            expect(hero.locator(".ar-looks__slot")).to_have_count(4)
+            assert hero.bounding_box()["height"] == height, "the Hero screen changed its height"
             hero.get_by_role("tab", name="Stats").click()
             expect(hero.get_by_text("Damage per second")).to_be_visible()
             assert hero.bounding_box()["height"] == height, "the Hero screen changed its height"
@@ -217,6 +221,12 @@ def main():
             page.mouse.down()
             page.mouse.move(box["x"] + box["width"] / 2 + 80, box["y"] + box["height"] / 2, steps=5)
             page.mouse.up()
+            # Nothing wider than the screen on a narrow phone (no sideways scrolling).
+            page.set_viewport_size({"width": 340, "height": 860})
+            page.wait_for_timeout(400)
+            widths = page.evaluate("[...document.querySelectorAll('.ar-panel__body')].map((b) => b.scrollWidth - b.clientWidth)")
+            assert all(w <= 0 for w in widths), widths
+            page.set_viewport_size({"width": 412, "height": 860})
             shop.locator(".ar-looks__slot", has_text="Hat").get_by_role("button", name="No hat").click()
             assert page.evaluate(f"{GAME}.save.looks.hat") == "none"
             shot(page, "2-looks")
@@ -287,22 +297,22 @@ def main():
             boss = page.evaluate(f"(() => {{ const l = {GAME}.layout; return {{ x: l.boss.x, z: l.boss.z, entry: l.boss.entry }}; }})()")
             import math
             # Outside the ring, beside the pass: no fight yet.
-            put(page, boss["x"] + math.cos(boss["entry"]) * 11, boss["z"] + math.sin(boss["entry"]) * 11)
+            put(page, boss["x"] + math.cos(boss["entry"]) * 14, boss["z"] + math.sin(boss["entry"]) * 14)
             page.wait_for_timeout(1500)
             assert not page.evaluate(f"{GAME}.fight.active")
             expect(page.locator(".ar-bossbar")).to_be_hidden()
             # In the ring: the fight starts.
-            put(page, boss["x"] + math.cos(boss["entry"]) * 5, boss["z"] + math.sin(boss["entry"]) * 5)
+            put(page, boss["x"] + math.cos(boss["entry"]) * 7, boss["z"] + math.sin(boss["entry"]) * 7)
             wait_until(page, f"{GAME}.fight.active", 5000)
             expect(page.locator(".ar-bossbar")).to_be_visible(timeout=10000)
             expect(page.locator(".ar-bossbar__name")).to_have_text("Thornback, level 14")
             page.wait_for_timeout(2500)
             shot(page, "3-boss")
             # The ring holds the hero in.
-            put(page, boss["x"] + math.cos(boss["entry"]) * 14, boss["z"] + math.sin(boss["entry"]) * 14)
+            put(page, boss["x"] + math.cos(boss["entry"]) * 16, boss["z"] + math.sin(boss["entry"]) * 16)
             page.wait_for_timeout(300)
             hero_at = page.evaluate(f"[{GAME}.save.player.x, {GAME}.save.player.z]")
-            assert math.hypot(hero_at[0] - boss["x"], hero_at[1] - boss["z"]) < 8, "walked out of the boss's ring"
+            assert math.hypot(hero_at[0] - boss["x"], hero_at[1] - boss["z"]) < 11, "walked out of the boss's ring"
             wait_until(page, f"{GAME}.fight.phase >= 2", 40000)
             wait_until(page, f"{GAME}.save.bosses.forest === 1", 40000)
             expect(page.locator(".ar-banner")).to_contain_text("Thornback defeated!")

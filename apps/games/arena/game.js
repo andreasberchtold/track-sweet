@@ -1134,10 +1134,18 @@ export function mount({ root, store, leave }) {
     }
   }
 
+  function setLook(slot, id) {
+    if (id === null) delete save.looks[slot];
+    else save.looks[slot] = id;
+    player.setLook(currentLook());
+    persist();
+  }
+
   function openHero(slot = null, highlight = null) {
     if (!panel && !openPanel('hero')) return;
     panel = 'hero';
-    renderHeroSheet(overlay, {
+    panelCleanup?.();
+    panelCleanup = renderHeroSheet(overlay, {
       save,
       slot,
       highlight,
@@ -1150,6 +1158,8 @@ export function mount({ root, store, leave }) {
           persist();
         },
         equipStaff,
+        setLook,
+        look: () => currentLook(),
         upgrade(staff) {
           const cost = save.weapons[staff] === undefined ? null : upgradeCost(save.weapons[staff]);
           if (cost === null || save.gold < cost) return false;
@@ -1189,12 +1199,7 @@ export function mount({ root, store, leave }) {
           updateHud();
           return true;
         },
-        setLook(slot, id) {
-          if (id === null) delete save.looks[slot];
-          else save.looks[slot] = id;
-          player.setLook(currentLook());
-          persist();
-        },
+        setLook,
         equip(slot, id) {
           save.gear[slot] = id;
           refreshStats();
