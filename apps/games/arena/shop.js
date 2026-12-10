@@ -7,9 +7,10 @@ import { WORLDS, unlockedWorlds } from './worlds/index.js';
 import { lookColour, slotIcon } from './icons.js';
 import { WEAPONS } from './weapons.js';
 import { keepScroll } from './looks.js';
+import { perkResetCost } from './perks.js';
 import { panelHead } from './ui.js';
 
-/** ctx: { save, actions: { close, buy(id, price) -> bool, buyWeapon(id, price) -> bool, equip(slot, id) } } */
+/** ctx: { save, actions: { close, buy(id, price) -> bool, buyWeapon(id, price) -> bool, equip(slot, id), resetPerks() -> bool } } */
 export function renderShop(container, ctx) {
   const { save, actions } = ctx;
   let message = null;
@@ -23,12 +24,49 @@ export function renderShop(container, ctx) {
         'div',
         { class: 'ar-panel ar-panel--wide ar-shop', role: 'dialog', 'aria-label': 'Merchant' },
         panelHead({ title: 'Merchant', meta: 'Gear from every world you have opened, and a sword.', gold: save.gold, onClose: actions.close }),
-        h('div', { class: 'ar-panel__body' }, message && h('p', { class: 'ar-message', role: 'status' }, message), buyList()),
+        h('div', { class: 'ar-panel__body' }, message && h('p', { class: 'ar-message', role: 'status' }, message), buyList(), perkReset()),
       ),
     );
     if (drawn) restore();
     drawn = true;
     container.querySelector('.ar-close').focus({ preventScroll: true });
+  }
+
+  // Clearing all perks to choose them again (asks twice).
+  let confirmReset = false;
+  function perkReset() {
+    const count = Object.values(save.perks).reduce((n, r) => n + r, 0);
+    if (!count) return null;
+    const cost = perkResetCost(save.level);
+    return h(
+      'section',
+      { class: 'ar-shop__reset' },
+      h('h3', { class: 'ar-panel__sub' }, 'Choose your perks again'),
+      h('p', { class: 'ar-panel__note' }, `Clears your ${count} perk${count > 1 ? 's' : ''}; you choose them again right after.`),
+      h(
+        'button',
+        {
+          class: `ar-btn${confirmReset ? ' ar-btn--danger' : ''}`,
+          type: 'button',
+          disabled: save.gold < cost,
+          onclick: () => {
+            if (!confirmReset) {
+              confirmReset = true;
+              return draw();
+            }
+            confirmReset = false;
+            if (actions.resetPerks()) {
+              message = 'Perks cleared. Choose them again from the Hero screen.';
+              actions.close();
+              actions.choosePerk?.();
+              return;
+            }
+            draw();
+          },
+        },
+        confirmReset ? `Tap again: clear perks for ${cost} gold` : `Clear perks for ${cost} gold`,
+      ),
+    );
   }
 
   function buyList() {

@@ -11,6 +11,7 @@ import { MAX_CYCLE, SLOTS, item as getItem } from './gear.js';
 import { MAX_UPGRADE, WEAPONS } from './weapons.js';
 import { WORLD_IDS, isUnlocked } from './worlds/index.js';
 import { normalizeAppearance } from './appearance.js';
+import { normalizePerks } from './perks.js';
 
 export const SAVE_ID = 'arena-save';
 export const SAVE_VERSION = 4;
@@ -38,6 +39,8 @@ export function newSave() {
     chests: {}, // world -> ids of chests opened in this round
     maps: {}, // world -> explored map cells (see minimap.js), kept across rounds
     appearance: null, // the hero's body, skin, hair, ... (appearance.js); null until chosen
+    perks: {}, // perk id -> rank 1..3 (perks.js); one choice every 5 levels
+    dungeon: null, // daily dungeon records: { day, today, best, clears, chest } (dungeon.js)
   };
 }
 
@@ -78,7 +81,14 @@ export function normalizeSave(raw) {
   }
 
   s.appearance = normalizeAppearance(data.appearance);
+  s.perks = normalizePerks(data.perks, s.level);
   s.cycle = Math.round(num(data.cycle, 0, 0, MAX_CYCLE));
+  const dg = data.dungeon;
+  if (dg && typeof dg === 'object') {
+    const day = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+    const time = (v) => (Number(v) > 0 ? Math.min(num(v, 0), 359999) : null);
+    s.dungeon = { day: day(dg.day), today: time(dg.today), best: time(dg.best), clears: Math.round(num(dg.clears, 0, 0, 1e6)), chest: day(dg.chest) };
+  }
   for (const id of WORLD_IDS) {
     const opened = data.chests?.[id];
     if (Array.isArray(opened)) s.chests[id] = [...new Set(opened.filter((c) => typeof c === 'string' && /^c\w{1,4}$/.test(c)))];

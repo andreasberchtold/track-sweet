@@ -50,6 +50,7 @@ export function unlockedWorlds(bosses = {}) {
 
 // Places in the clearing, the same in every world.
 export const HOME_GATE = { x: 5.2, z: -2.6 }; // in the clearing of every world but the forest, off the path north
+export const DUNGEON_GATE = { x: 0, z: 7.4 }; // forest clearing, south (facing the camera): the portal to the daily dungeon
 export const MERCHANT = { x: -7.4, z: 0 }; // forest clearing, west (the camera looks from the south, so the hero stays in view)
 
 /** The gates of the forest's stone circle (one per other world), around the clearing. */

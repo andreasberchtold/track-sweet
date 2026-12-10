@@ -16,6 +16,7 @@ import { WORLDS, worldInfo } from './worlds/index.js';
 import { lookColour, slotIcon } from './icons.js';
 import { panelHead, tabs } from './ui.js';
 import { heroFigure, keepScroll, looksChooser, splitLooks } from './looks.js';
+import { MAX_RANK, PERKS, PERK_EVERY, perkText, perksPending } from './perks.js';
 
 const NAMES = { ...SLOT_NAMES, staff: 'Weapon' };
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -24,7 +25,7 @@ let lastTab = 'gear'; // remembered while the page is open
 /**
  * ctx: { save, slot (to open), highlight (item id to point at), actions:
  * { close, equip(slot, id|null), equipStaff(id), upgrade(weapon) -> bool,
- * setLook(slot, id|null|'none'), look() -> the look shown } }. Returns a
+ * setLook(slot, id|null|'none'), look() -> the look shown, choosePerk() } }. Returns a
  * clean-up function (frees the 3D figure).
  */
 export function renderHeroSheet(container, ctx) {
@@ -409,6 +410,7 @@ export function renderHeroSheet(container, ctx) {
         s.block > 0 && row('Damage blocked', `${Math.round(s.block * 100)} %`),
       ),
       group('Staying alive', row('Health', s.maxHp, s.bonus.health), row('Health back per second', s.regen.toFixed(1), s.bonus.regen), row('Move speed', `${s.speed.toFixed(1)} m/s`, s.bonus.speed), row('Luck (gold and drops)', `+${s.luck} %`)),
+      perksGroup(),
       group(
         'Progress',
         row('Enemies defeated', save.kills),
@@ -416,6 +418,29 @@ export function renderHeroSheet(container, ctx) {
         row('Items found', `${save.items.length}`),
         row('Time played', formatTime(save.playTime)),
       ),
+    );
+  }
+
+  /** The perks taken so far, and a button when a choice is waiting. */
+  function perksGroup() {
+    const waiting = perksPending(save.level, save.perks);
+    const taken = PERKS.filter((p) => save.perks[p.id]);
+    return h(
+      'section',
+      { class: 'ar-statgroup' },
+      h('h3', { class: 'ar-panel__sub' }, 'Perks'),
+      waiting > 0 && h('button', { class: 'ar-btn ar-btn--primary', type: 'button', onclick: actions.choosePerk }, waiting > 1 ? `Choose a perk (${waiting} waiting)` : 'Choose a perk'),
+      taken.length
+        ? taken.map((p) =>
+            h(
+              'div',
+              { class: 'ar-statrow ar-statrow--perk' },
+              h('span', null, p.name, h('span', { class: 'ar-perk__rank ar-perk__rank--small', 'aria-label': `Rank ${save.perks[p.id]} of ${MAX_RANK}` }, Array.from({ length: MAX_RANK }, (_, i) => h('span', { class: `ar-perk__pip${i < save.perks[p.id] ? ' is-on' : ''}` })))),
+              h('strong', null, perkText(p.id, save.perks[p.id])),
+              h('span'),
+            ),
+          )
+        : !waiting && h('p', { class: 'ar-panel__note' }, `Every ${PERK_EVERY} levels you choose a perk. The next one at level ${(Math.floor(save.level / PERK_EVERY) + 1) * PERK_EVERY}.`),
     );
   }
 

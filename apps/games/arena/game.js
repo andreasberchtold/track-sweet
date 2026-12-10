@@ -35,6 +35,7 @@ import {
   nearestN,
   nextRage,
   pushOut,
+  seeded,
   within,
   xpReward,
   xpToNext,
@@ -43,7 +44,8 @@ import { heroStats } from './stats.js';
 import { WEAPONS, rollDrop, upgradeCost } from './weapons.js';
 import { MAX_CYCLE, RARITIES, chestLoot, rollBossDrop, rollEnemyDrop, sellValue, item as getItem } from './gear.js';
 import { SAVE_ID, exportFile, newSave, normalizeSave } from './save.js';
-import { HOME_GATE, MERCHANT, WORLDS, campAvoid, forestGates, isUnlocked, layoutFor, nextWorld, worldInfo, worldZones } from './worlds/index.js';
+import { DUNGEON_GATE, HOME_GATE, MERCHANT, WORLDS, campAvoid, forestGates, isUnlocked, layoutFor, nextWorld, unlockedWorlds, worldInfo, worldZones } from './worlds/index.js';
+import { DUNGEON_BOSS_SHARE, DUNGEON_ID, clock, dayKey, dungeonOfDay, recordClear, twist as twistInfo } from './dungeon.js';
 import { ARENA_RADIUS, edgeOf } from './layout.js';
 import { createBossFight } from './bossfight.js';
 import { MAP_CELLS, createMap, explore, readExplored, writeExplored } from './minimap.js';
@@ -52,13 +54,15 @@ import { resetMoving, tick as tickTextures } from './worlds/textures.js';
 import { hero } from './herofigure.js';
 import { DEFAULT_APPEARANCE } from './appearance.js';
 import { appearanceChooser, heroFigure, keepScroll, splitLooks } from './looks.js';
-import { DEFAULT_LOOK, bolt, campTimer, chestModel, enemyShot, healthBar, levelLabel, mergeMeshes, disposeObject as dispose, lightning, lootDrop, slashArc, splashRing } from './models.js';
+import { DEFAULT_LOOK, bolt, campTimer, chestModel, enemyShot, healthBar, levelLabel, mergeMeshes, slamWarning, disposeObject as dispose, lightning, lootDrop, slashArc, splashRing } from './models.js';
 import { createInput } from './input.js';
 import { setSound, sfx } from './sfx.js';
 import { renderHeroSheet } from './herosheet.js';
 import { renderShop } from './shop.js';
 import { renderSettings } from './settings.js';
 import { createHud } from './hud.js';
+import { ELITE, eliteStats, eliteTrait, rollElite } from './elites.js';
+import { MAX_RANK, PERK_EVERY, perk as getPerk, perkOffer, perkResetCost, perkText, perksPending } from './perks.js';
 import { panelHead } from './ui.js';
 import { summary } from './summary.js';
 
@@ -179,6 +183,7 @@ export function mount({ root, store, leave }) {
   const effects = [];
   const loot = [];
   let fight = null; // the boss fight of this world (bossfight.js)
+  const blasts = []; // explosive elites, about to go off
   let explored = new Uint8Array(MAP_CELLS * MAP_CELLS); // this world's uncovered map cells
   let exploreIn = 0;
   let poolSlow = { factor: 1, left: 0 }; // a boss's pool slowing the hero
@@ -207,7 +212,8 @@ export function mount({ root, store, leave }) {
 
   function persist() {
     // A deep copy: the store keeps its own, the game goes on changing this one.
-    store.put('plays', structuredClone({ id: SAVE_ID, game: 'arena', ...save }));
+    const where = world?.day ? { world: 'forest', player: arrivalIn('forest', DUNGEON_ID) } : {}; // a saved game never starts inside the dungeon
+    store.put('plays', structuredClone({ id: SAVE_ID, game: 'arena', ...save, ...where }));
     sinceSave = 0;
     changed = false;
   }
@@ -218,16 +224,19 @@ export function mount({ root, store, leave }) {
   async function loadWorld(id, arrival = null) {
     loading = true;
     input.clear();
-    const info = worldInfo(id);
+    // The daily dungeon: today's layout, with the creatures of the day's world.
+    const day = id === DUNGEON_ID ? todaysDungeon() : null;
+    const info = day ? { ...worldInfo(day.world), id: DUNGEON_ID, name: 'Daily dungeon', color: '#ffb35a' } : worldInfo(id);
     ui.fade(true, info.name, info.color);
     await new Promise((r) => setTimeout(r, world ? 350 : 0));
-    const module = await info.load();
+    const module = await worldInfo(day ? day.world : id).load();
+    const look = day ? await import('./worlds/dungeon.js') : null;
     if (disposed) return;
     unloadWorld();
 
     const scene = new THREE.Scene();
-    const layout = layoutFor(id);
-    const built = module.build(scene, layout);
+    const layout = day ? day.layout : layoutFor(id);
+    const built = day ? look.build(scene, layout, day.world, { dark: day.twist === 'darkness' }) : module.build(scene, layout);
     const obstacles = built.obstacles;
     obstacles.push(...bossArena(scene, { x: layout.boss.x, z: layout.boss.z, angle: layout.boss.entry + Math.PI }, module.look, ARENA_RADIUS)); // the way in faces the pass
     const chests = layout.chests.map((c) => {
@@ -236,11 +245,11 @@ export function mount({ root, store, leave }) {
       model.group.rotation.y = Math.atan2(-c.x, -c.z); // facing the middle of the world
       scene.add(model.group);
       obstacles.push({ x: c.x, z: c.z, r: 0.6 });
-      const opened = (save.chests[id] ?? []).includes(c.id);
+      const opened = day ? save.dungeon?.chest === day.key : (save.chests[id] ?? []).includes(c.id); // the dungeon's chest: once a day
       if (opened) openLid(model);
       return { ...c, model, opened };
     });
-    const gates = buildGates(scene, id, module.look, obstacles);
+    const gates = buildGates(scene, id, module.look, obstacles, layout);
     let merchant = null;
     if (id === 'forest') {
       merchant = merchantStall(MERCHANT);
@@ -253,14 +262,21 @@ export function mount({ root, store, leave }) {
       scene.add(heroLight);
     }
     scene.add(player.group);
-    world = { id, info, module, layout, edge: edgeOf(layout), chests, scene, sun: built.sun, obstacles, update: built.update, gates, merchant, heroLight, fog: { near: scene.fog.near, far: scene.fog.far } };
-    explored = readExplored(save.maps[id]);
+    world = { id, info, module, layout, edge: edgeOf(layout), chests, day, twist: day?.twist ?? null, allElite: day?.twist === 'champions', loot: day?.world ?? id, safe: day ? 0 : SAFE_RADIUS, scene, sun: built.sun, obstacles, update: built.update, gates, merchant, heroLight, fog: { near: scene.fog.near, far: scene.fog.far } };
+    explored = readExplored(day ? '' : save.maps[id]);
 
     // Enemies of this world, in their camps, and its boss.
-    const zones = worldZones(id, module.zoneKinds, SAFE_RADIUS);
-    const lift = levelLift();
-    enemies = campLayout(zones, module.kinds, obstacles, campAvoid(layout), 11 + WORLDS.findIndex((w) => w.id === id) * 7, edgeOf(layout)).map((spot) => createEnemy({ ...spot, level: spot.level + lift }, module.kinds[spot.kind]));
-    boss = createEnemy({ id: 'boss', camp: 'boss', kind: module.boss.id, level: info.bossLevel + lift, x: layout.boss.x, z: layout.boss.z }, module.boss, true);
+    if (day) {
+      enemies = dungeonEnemies(day, module);
+      boss = createEnemy({ id: 'boss', camp: 'boss', kind: module.boss.id, level: save.level + 3, x: layout.boss.x, z: layout.boss.z }, module.boss, true);
+      run = { key: day.key, time: 0, done: false };
+    } else {
+      const zones = worldZones(id, module.zoneKinds, SAFE_RADIUS);
+      const lift = levelLift();
+      enemies = campLayout(zones, module.kinds, obstacles, campAvoid(layout), 11 + WORLDS.findIndex((w) => w.id === id) * 7, edgeOf(layout)).map((spot) => createEnemy({ ...spot, level: spot.level + lift }, module.kinds[spot.kind]));
+      boss = createEnemy({ id: 'boss', camp: 'boss', kind: module.boss.id, level: info.bossLevel + lift, x: layout.boss.x, z: layout.boss.z }, module.boss, true);
+      run = null;
+    }
     enemies.push(boss);
     fight = createBossFight({
       THREE,
@@ -281,9 +297,9 @@ export function mount({ root, store, leave }) {
       ring: (where, colour, r, life) => addRing(where, colour, r, life),
       sfx,
     });
-    camps = createCampTimers();
+    camps = day ? [] : createCampTimers(); // nothing comes back in the dungeon
 
-    save.world = id;
+    save.world = day ? 'forest' : id; // a saved game never starts inside the dungeon
     if (arrival) save.player = { ...arrival };
     pushOut(save.player, PLAYER_RADIUS, obstacles);
     keepInWorld(save.player, PLAYER_RADIUS, edgeOf(layout));
@@ -291,18 +307,85 @@ export function mount({ root, store, leave }) {
     zoom = baseZoom;
     camera.position.set(save.player.x, 0, save.player.z).addScaledVector(CAMERA_OFFSET, zoom);
     camera.lookAt(save.player.x, 0.8, save.player.z);
-    ui.world(save.cycle ? `${info.name} NG+${save.cycle}` : info.name, info.color);
+    ui.world(day ? `Daily dungeon: ${twistInfo(day.twist).name}` : save.cycle ? `${info.name} NG+${save.cycle}` : info.name, info.color);
+    ui.timer(day ? clock(0) : null);
     refreshStats();
     persist();
     loading = false;
     last = performance.now();
     ui.fade(false);
-    if (arrival) showBanner(info.name);
+    if (day) {
+      showBanner(`${worldInfo(day.world).name} dungeon`);
+      showNotice(h('span', null, h('strong', null, `${twistInfo(day.twist).name}: `), `${twistInfo(day.twist).text.toLowerCase()}. Beat the boss in the last room, fast!`));
+    } else if (arrival) showBanner(info.name);
+  }
+
+  // ---- the daily dungeon ----------------------------------------------------
+
+  let run = null; // { key, time, done } while in the dungeon
+
+  function todaysDungeon() {
+    return dungeonOfDay(dayKey(), unlockedWorlds(save.bosses).map((w) => w.id ?? w));
+  }
+
+  /** A camp in every fight room: more and stronger further in; the twist can double them. */
+  function dungeonEnemies(day, module) {
+    const rng = seeded(day.layout.walls.length * 31 + 17);
+    const out = [];
+    const fights = day.layout.rooms.filter((r) => r.kind === 'fight');
+    fights.forEach((room, i) => {
+      const band = module.zoneKinds[Math.min(module.zoneKinds.length - 1, Math.floor((i * module.zoneKinds.length) / fights.length))];
+      const count = (3 + Math.floor(rng() * 2) + Math.floor(i / 2)) * (day.twist === 'swarm' ? 2 : 1);
+      for (let k = 0; k < count; k += 1) {
+        const a = rng() * Math.PI * 2;
+        const d = Math.sqrt(rng()) * (room.r - 1.8);
+        const kind = band[Math.floor(rng() * band.length)];
+        const e = createEnemy({ id: `d${i}-${k}`, camp: `room-${i}`, kind, level: Math.max(1, save.level - 1 + Math.floor(i / 2)), x: room.x + Math.cos(a) * d, z: room.z + Math.sin(a) * d }, module.kinds[kind]);
+        if (day.twist === 'frenzy') e.speed *= 1.4;
+        out.push(e);
+      }
+    });
+    return out;
+  }
+
+  /** The boss of the dungeon is down: the time, the records, the rewards, and the way out opens. */
+  function dungeonCleared(e) {
+    run.done = true;
+    const before = save.dungeon ?? {};
+    const records = recordClear(before, run.key, run.time);
+    save.dungeon = { ...records, chest: before.chest ?? null };
+    const newBest = !before.best || run.time < before.best;
+    const newToday = before.day !== run.key || !before.today || run.time < before.today;
+    // Two finds of the day's world, rare or better.
+    for (let i = 0; i < 2; i += 1) dropLoot(chestLoot(world.loot, save.cycle).item, e.x + (i - 0.5) * 1.8, e.z + 1.2);
+    for (const g of world.gates) if (g.exit) g.setOpen(true, 'Back to the forest');
+    ui.boss(null);
+    sfx.victory();
+    persist();
+    setTimeout(() => {
+      if (panel || disposed || !openPanel('dungeon-done')) return;
+      const row = (label, value, mark) => h('div', { class: `ar-statrow${mark ? ' is-record' : ''}` }, h('span', null, label), h('strong', null, value), h('span', null, mark ? 'New!' : ''));
+      mountNodes(
+        overlay,
+        h(
+          'div',
+          { class: 'ar-panel ar-panel--small ar-dungeondone', role: 'dialog', 'aria-label': 'Dungeon cleared' },
+          h('h2', { class: 'ar-panel__title' }, 'Dungeon cleared!'),
+          h('p', { class: 'ar-dungeondone__time' }, clock(run.time)),
+          row('Best today', clock(records.today), newToday && before.day === run.key),
+          row('Best ever', clock(records.best), newBest && Boolean(before.best)),
+          row('Twist', twistInfo(world.twist).name),
+          h('p', { class: 'ar-panel__note' }, 'Your finds are by the boss. A gate back to the forest has opened. Tomorrow brings a new dungeon.'),
+          h('div', { class: 'ar-panel__buttons' }, h('button', { class: 'ar-btn ar-btn--primary', type: 'button', onclick: () => (closePanel(), loadWorld('forest', arrivalIn('forest', DUNGEON_ID))) }, 'Back to the forest'), h('button', { class: 'ar-btn', type: 'button', onclick: closePanel }, 'Collect my finds')),
+        ),
+      );
+    }, 1400);
   }
 
   function unloadWorld() {
     fight?.dispose();
     fight = null;
+    clearBlasts();
     resetMoving();
     ui.boss(null);
     for (const list of [bolts, shots, effects, loot]) {
@@ -319,16 +402,23 @@ export function mount({ root, store, leave }) {
     camps = [];
   }
 
-  function buildGates(scene, id, look, obstacles) {
+  function buildGates(scene, id, look, obstacles, layout) {
     const gates = [];
     const add = (spec) => {
       const gate = portalGate({ ...spec, stone: look.stone });
       scene.add(gate.group, gate.sign.sprite);
       obstacles.push(...gate.obstacles);
       // Keep the gate object itself: its "open" changes when a boss falls.
-      Object.assign(gate, { x: spec.x, z: spec.z, to: spec.to, colour: spec.colour });
+      Object.assign(gate, { x: spec.x, z: spec.z, to: spec.to, colour: spec.colour, exit: Boolean(spec.exit) });
       gates.push(gate);
     };
+    if (id === DUNGEON_ID) {
+      const home = worldInfo('forest');
+      const { leave, gate } = layout;
+      add({ x: leave.x, z: leave.z, facing: leave.facing, to: 'forest', colour: home.color, title: 'Leave the dungeon', line: 'The run ends', open: true });
+      add({ x: gate.x, z: gate.z, facing: Math.atan2(Math.cos(gate.angle), Math.sin(gate.angle)), to: 'forest', colour: home.color, title: 'Way out', line: 'Opens when the boss is down', open: false, exit: true });
+      return gates;
+    }
     const next = nextWorld(id);
     if (next) {
       const gate = layoutFor(id).gate;
@@ -339,6 +429,11 @@ export function mount({ root, store, leave }) {
         const w = worldInfo(g.world);
         add({ x: g.x, z: g.z, facing: Math.atan2(g.x, g.z), to: w.id, colour: w.color, title: w.name, line: gateLine(w.id), open: isUnlocked(w.id, save.bosses) });
       }
+      // The daily dungeon, once the forest's boss is beaten.
+      const today = todaysDungeon();
+      const opened = Boolean(save.bosses.forest);
+      const best = save.dungeon?.day === today.key && save.dungeon.today ? `, best ${clock(save.dungeon.today)}` : '';
+      add({ x: DUNGEON_GATE.x, z: DUNGEON_GATE.z, facing: 0, to: DUNGEON_ID, colour: '#ffb35a', title: 'Daily dungeon', line: opened ? `Today: ${twistInfo(today.twist).name}${best}` : 'Defeat Thornback to open', open: opened });
     } else {
       const home = worldInfo('forest');
       add({ x: HOME_GATE.x, z: HOME_GATE.z, facing: Math.atan2(HOME_GATE.x, HOME_GATE.z), to: 'forest', colour: home.color, title: home.name, line: 'Home: the merchant and all gates', open: true });
@@ -355,6 +450,8 @@ export function mount({ root, store, leave }) {
 
   /** Where the hero comes out: in the forest, in front of the gate of the world left; elsewhere in the clearing. */
   function arrivalIn(to, from) {
+    if (to === DUNGEON_ID) return { ...todaysDungeon().layout.arrival };
+    if (to === 'forest' && from === DUNGEON_ID) return { x: DUNGEON_GATE.x, z: DUNGEON_GATE.z - 1.8, facing: Math.PI };
     if (to === 'forest') {
       const g = forestGates().find((x) => x.world === from);
       if (g) return { x: g.x * 0.62, z: g.z * 0.62, facing: Math.atan2(g.x, g.z) + Math.PI };
@@ -447,7 +544,11 @@ export function mount({ root, store, leave }) {
       checkGates();
       if (loading) return;
     }
-    save.hp = Math.min(stats.maxHp, save.hp + stats.regen * dt);
+    if (world.twist !== 'drought') save.hp = Math.min(stats.maxHp, save.hp + stats.regen * dt); // the twist "No healing"
+    if (run && !run.done) {
+      run.time += dt;
+      ui.timer(clock(run.time));
+    }
     poolSlow.left -= dt;
 
     // Stepping into the boss's ring starts the fight and seals the ring.
@@ -462,7 +563,7 @@ export function mount({ root, store, leave }) {
     exploreIn -= dt;
     if (exploreIn <= 0) {
       exploreIn = 0.4;
-      if (explore(explored, me.x, me.z)) save.maps[world.id] = writeExplored(explored);
+      if (explore(explored, me.x, me.z) && !world.day) save.maps[world.id] = writeExplored(explored); // the dungeon changes daily: its map is not kept
     }
 
     // Attack whatever is nearest and in reach.
@@ -481,6 +582,7 @@ export function mount({ root, store, leave }) {
     updateBolts(dt);
     updateShots(dt);
     fight.update(dt);
+    updateBlasts(dt);
     tickTextures(dt);
     if (!fight.active && boss.hp > 0 && ui.bossShown) ui.boss(null);
     updateLoot(dt);
@@ -546,8 +648,17 @@ export function mount({ root, store, leave }) {
     effects.push({ mesh: ring, age: 0, life, kind: 'ring' });
   }
 
-  function hitEnemy(e, raw) {
+  function hitEnemy(e, raw, plain = false) {
     if (e.hp <= 0) return;
+    if (plain) {
+      // Thorns: no crits or bonuses, no immunity check.
+      const damage = Math.max(1, Math.round(raw));
+      e.hp -= damage;
+      e.flash = 0.12;
+      pop(`${damage}`, e.x, e.height, e.z, 'ar-pop--hit');
+      if (e.hp <= 0) defeat(e);
+      return;
+    }
     if (e.boss && !fight.active) {
       // Only inside its ring: step in to fight it.
       if (!e.immuneShown || performance.now() - e.immuneShown > 1200) {
@@ -556,10 +667,17 @@ export function mount({ root, store, leave }) {
       }
       return;
     }
-    const damage = e.dazed > 0 ? Math.round(raw * 1.5) : raw; // a dazed boss takes more
+    let damage = raw;
+    if (e.dazed > 0) damage *= 1.5; // a dazed boss takes more
+    if ((e.boss || e.elite) && stats.slayer) damage *= 1 + stats.slayer; // perk: Giant slayer
+    if (e.elite === 'armoured') damage *= ELITE.armour;
+    if (world.twist === 'glass') damage *= 2; // dungeon twist: Glass cannon
+    const crit = stats.crit > 0 && Math.random() < stats.crit; // perk: Keen eye
+    if (crit) damage *= 2;
+    damage = Math.max(1, Math.round(damage));
     e.hp -= damage;
     e.flash = 0.12;
-    pop(`${damage}`, e.x, e.height, e.z, 'ar-pop--hit');
+    pop(crit ? `${damage}!` : `${damage}`, e.x, e.height, e.z, crit ? 'ar-pop--crit' : 'ar-pop--hit');
     provoke(e);
     if (e.hp <= 0) defeat(e);
   }
@@ -567,9 +685,46 @@ export function mount({ root, store, leave }) {
   /** Being hit wakes the enemy and the rest of its camp. */
   function provoke(e) {
     for (const other of enemies) {
-      if (other.camp === e.camp && other.hp > 0 && other.state === 'idle') other.state = 'chase';
+      if (other.camp === e.camp && other.hp > 0 && other.state === 'idle') {
+        other.state = 'chase';
+        announce(other);
+      }
     }
-    if (e.hp > 0) e.state = 'chase';
+    if (e.hp > 0 && e.state !== 'chase') {
+      e.state = 'chase';
+      announce(e);
+    }
+  }
+
+  /** Explosive elites: a red circle fills, then it goes off. */
+  function updateBlasts(dt) {
+    for (const b of [...blasts]) {
+      b.left -= dt;
+      b.warn.fill.scale.setScalar(Math.max(0.05, 1 - b.left / ELITE.blast.delay));
+      if (b.left > 0) continue;
+      b.warn.group.parent?.remove(b.warn.group);
+      dispose(b.warn.group);
+      blasts.splice(blasts.indexOf(b), 1);
+      addRing(b, '#ffa040', ELITE.blast.radius, 0.45);
+      shake();
+      sfx.slam?.();
+      if (distance(save.player, b) < ELITE.blast.radius + PLAYER_RADIUS) hurtPlayer(b.damage);
+    }
+  }
+
+  function clearBlasts() {
+    for (const b of blasts) {
+      b.warn.group.parent?.remove(b.warn.group);
+      dispose(b.warn.group);
+    }
+    blasts.length = 0;
+  }
+
+  /** An elite says what it is when the fight starts. */
+  function announce(e) {
+    if (!e.elite || e.announced) return;
+    e.announced = true;
+    pop(`★ ${eliteTrait(e.elite).name}`, e.x, e.height + 0.6, e.z, 'ar-pop--elite');
   }
 
   /** A melee swing: the target and others in front of the hero inside the arc; the hammer also shakes the ground. */
@@ -617,22 +772,46 @@ export function mount({ root, store, leave }) {
     e.hp = 0;
     e.state = 'dead';
     e.dying = 0.0001;
-    e.respawnIn = e.boss ? BOSS_RESPAWN : RESPAWN_TIME;
+    e.respawnIn = world.day ? Infinity : e.boss ? BOSS_RESPAWN : RESPAWN_TIME;
     e.bar.group.visible = e.label.sprite.visible = false;
     save.kills += 1;
-    const gold = goldReward(e, e.level, Math.random, stats.luck, e.boss);
+    const share = e.boss && world.day ? DUNGEON_BOSS_SHARE : 1; // the dungeon's boss can be fought every run: a smaller reward
+    const gold = Math.round(goldReward(e, e.level, Math.random, stats.luck, e.boss) * (1 + stats.goldFind) * share);
     save.gold += gold;
     pop(`+${gold}`, e.x, e.height - 0.5, e.z, 'ar-pop--gold');
     sfx.coins();
-    gainXp(xpReward(e, e.level, save.level, e.boss));
+    gainXp(Math.round(xpReward(e, e.level, save.level, e.boss) * share));
+    if (stats.leech) save.hp = Math.min(stats.maxHp, save.hp + stats.maxHp * stats.leech); // perk: Bloodthirst
     if (e.boss) {
-      bossDefeated(e);
+      if (world.day) dungeonCleared(e);
+      else bossDefeated(e);
     } else if (!e.summoned) {
       const drop = rollDrop(e.kindId, save.weapons, save.misses);
       save.misses = drop.misses;
       if (drop.weapon) foundStaff(drop.weapon);
-      const item = rollEnemyDrop(world.id, { heavy: e.heavy, luck: stats.luck, cycle: save.cycle });
+      // An elite always leaves something, often rare or better.
+      const item = e.elite
+        ? Math.random() < 0.5
+          ? chestLoot(world.loot ?? world.id, save.cycle).item
+          : (rollEnemyDrop(world.loot ?? world.id, { heavy: true, luck: stats.luck + 60, cycle: save.cycle }) ?? chestLoot(world.loot ?? world.id, save.cycle).item)
+        : rollEnemyDrop(world.loot ?? world.id, { heavy: e.heavy, luck: stats.luck, cycle: save.cycle });
       if (item) dropLoot(item, e.x, e.z);
+    }
+    if (e.elite === 'splitting') {
+      for (let i = 0; i < ELITE.split.count; i += 1) {
+        const a = Math.random() * Math.PI * 2;
+        const copy = createEnemy({ id: `${e.id}-split-${i}-${Math.random().toString(36).slice(2, 6)}`, camp: e.camp, kind: e.kindId, level: Math.max(1, e.level - ELITE.split.levelDown), x: e.x + Math.cos(a) * 1.2, z: e.z + Math.sin(a) * 1.2 }, world.module.kinds[e.kindId], false, { elite: false, scale: ELITE.split.scale });
+        copy.summoned = true; // no loot, gone after
+        copy.state = 'chase';
+        copy.age = 0;
+        enemies.push(copy);
+      }
+    }
+    if (e.elite === 'explosive') {
+      const warn = slamWarning(ELITE.blast.radius);
+      warn.group.position.set(e.x, 0, e.z);
+      world.scene.add(warn.group);
+      blasts.push({ x: e.x, z: e.z, left: ELITE.blast.delay, damage: e.damage * ELITE.blast.damage, warn });
     }
     changed = true;
   }
@@ -699,8 +878,10 @@ export function mount({ root, store, leave }) {
   function openChest(chest) {
     chest.opened = true;
     openLid(chest.model);
-    (save.chests[world.id] ??= []).push(chest.id);
-    const loot = chestLoot(world.id, save.cycle);
+    if (world.day) save.dungeon = { ...(save.dungeon ?? {}), chest: world.day.key };
+    else (save.chests[world.id] ??= []).push(chest.id);
+    const loot = chestLoot(world.loot, save.cycle);
+    loot.gold = Math.round(loot.gold * (1 + stats.goldFind));
     save.gold += loot.gold;
     pop(`+${loot.gold}`, chest.x, 1.8, chest.z, 'ar-pop--gold');
     dropLoot(loot.item, chest.x + Math.sin(chest.model.group.rotation.y) * 1.4, chest.z + Math.cos(chest.model.group.rotation.y) * 1.4);
@@ -716,7 +897,7 @@ export function mount({ root, store, leave }) {
   }
 
   function gainXp(amount) {
-    save.xp += amount;
+    save.xp += Math.round(amount * (1 + stats.xpFind)); // perk: Scholar
     let up = false;
     while (save.xp >= xpToNext(save.level) && save.level < MAX_LEVEL) {
       save.xp -= xpToNext(save.level);
@@ -730,6 +911,8 @@ export function mount({ root, store, leave }) {
       sfx.levelUp();
       for (const e of enemies) e.rated = null; // level colours change
       persist();
+      // Every 5 levels: a perk to choose (a moment after the banner).
+      if (perksPending(save.level, save.perks) > 0 && save.level % PERK_EVERY === 0) setTimeout(() => !panel && !disposed && choosePerk(), 1400);
     }
   }
 
@@ -814,14 +997,28 @@ export function mount({ root, store, leave }) {
 
   // ---- enemies --------------------------------------------------------------
 
-  function createEnemy(spot, kind, isBoss = false) {
-    const stats = isBoss ? bossStats(kind, spot.level) : enemyStats(kind, spot.level);
+  /** options: { elite: false (never) | a trait id | undefined (by chance) }. */
+  function createEnemy(spot, kind, isBoss = false, options = {}) {
+    const elite = isBoss || options.elite === false ? null : (options.elite ?? rollElite(Math.random, world.allElite));
+    let stats = isBoss ? bossStats(kind, spot.level) : enemyStats(kind, spot.level);
+    if (elite) stats = eliteStats(stats, elite);
     const model = kind.model();
     mergeMeshes(model.group, [...model.group.children]); // a few draw calls per enemy instead of a dozen
     const holder = new THREE.Group();
     holder.add(model.group);
-    const bar = healthBar(isBoss ? 2.2 : kind.heavy ? 1.3 : 0.9);
-    const label = levelLabel();
+    if (elite) {
+      // Bigger, with a glowing ring in its trait's colour.
+      model.group.scale.multiplyScalar(ELITE.scale);
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(stats.radius * 1.05, stats.radius * 1.3, 32).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color: eliteTrait(elite).colour, transparent: true, opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending }),
+      );
+      ring.position.y = 0.06;
+      holder.add(ring);
+    }
+    if (options.scale) model.group.scale.multiplyScalar(options.scale);
+    const bar = healthBar(isBoss ? 2.2 : kind.heavy || elite ? 1.3 : 0.9);
+    const label = levelLabel(Boolean(elite));
     holder.position.set(spot.x, 0, spot.z);
     holder.rotation.y = isBoss ? 0 : Math.random() * Math.PI * 2;
     world.scene.add(holder, bar.group, label.sprite);
@@ -831,6 +1028,8 @@ export function mount({ root, store, leave }) {
       id: spot.id,
       camp: spot.camp,
       boss: isBoss,
+      elite,
+      healIn: 1,
       homeX: spot.x,
       homeZ: spot.z,
       x: spot.x,
@@ -910,9 +1109,21 @@ export function mount({ root, store, leave }) {
     }
     if (e.state === 'return' && d < e.aggro) provoke(e); // walking home, but still watching
 
+    if (e.elite === 'healer' && e.state === 'chase') {
+      // Heals its camp mates (and itself) every second.
+      e.healIn -= dt;
+      if (e.healIn <= 0) {
+        e.healIn = ELITE.heal.every;
+        for (const o of enemies) {
+          if (o.camp !== e.camp || o.hp <= 0 || o.hp >= o.maxHp || distance(o, e) > ELITE.heal.radius) continue;
+          o.hp = Math.min(o.maxHp, o.hp + o.maxHp * ELITE.heal.share);
+          pop('+', o.x, o.height, o.z, 'ar-pop--heal');
+        }
+      }
+    }
     if (e.state === 'chase' && !e.boss && !e.summoned) {
       // Gives up only when the hero is really gone, or safe in the clearing.
-      const heroInClearing = Math.hypot(me.x, me.z) < SAFE_RADIUS - 0.5;
+      const heroInClearing = Math.hypot(me.x, me.z) < world.safe - 0.5;
       const g = giveUpTimer(e.giveUp, dt, { distance: d, heroInClearing });
       e.giveUp = g.timer;
       if (g.giveUp) {
@@ -933,14 +1144,14 @@ export function mount({ root, store, leave }) {
         step(e, me.x, me.z, Math.min(chaseSpeed(e.speed, e.boss ? 0 : e.rage) * dt, d - stop));
         // The clearing is safe: enemies stop at its edge.
         const r = Math.hypot(e.x, e.z);
-        const edge = SAFE_RADIUS + e.radius;
-        if (r < edge) {
+        const edge = world.safe + e.radius;
+        if (world.safe && r < edge) {
           e.x *= edge / Math.max(r, 0.01);
           e.z *= edge / Math.max(r, 0.01);
         }
       } else if (!e.ranged && e.hitIn <= 0) {
         e.hitIn = e.hitEvery;
-        hurtPlayer(e.damage);
+        hurtPlayer(e.damage, e);
       }
       if (e.ranged) {
         e.shootIn -= dt;
@@ -950,7 +1161,7 @@ export function mount({ root, store, leave }) {
         }
         if (d <= reach && e.hitIn <= 0) {
           e.hitIn = e.hitEvery;
-          hurtPlayer(e.damage);
+          hurtPlayer(e.damage, e);
         }
       }
       if (!e.busy) e.facing = Math.atan2(me.x - e.x, me.z - e.z);
@@ -965,7 +1176,7 @@ export function mount({ root, store, leave }) {
     }
     pushOut(e, e.radius, world.obstacles);
     keepInWorld(e, e.radius, world.edge);
-    if ((e.boss || e.summoned) && fight.active) fight.confine(e, e.boss ? e.radius * 0.6 : e.radius);
+    if ((e.boss || e.camp === 'boss-adds') && fight.active) fight.confine(e, e.boss ? e.radius * 0.6 : e.radius);
     e.bob += dt * 8;
   }
 
@@ -1031,10 +1242,19 @@ export function mount({ root, store, leave }) {
 
   // ---- the hero gets hurt ---------------------------------------------------
 
-  function hurtPlayer(raw) {
+  let secondWindAt = -Infinity;
+  function hurtPlayer(raw, from = null) {
     if (panel || loading) return;
-    const damage = Math.max(1, Math.round(raw * (1 - stats.block))); // melee weapons block part of it
+    const damage = Math.max(1, Math.round(raw * (1 - stats.block) * (1 - stats.armour) * (world.twist === 'glass' ? 2 : 1))); // melee weapons block part of it; perk: Iron skin; dungeon twist: Glass cannon
     save.hp -= damage;
+    if (from?.elite === 'vampiric' && from.hp > 0) from.hp = Math.min(from.maxHp, from.hp + damage * ELITE.leech);
+    if (from && stats.thorns && from.hp > 0) hitEnemy(from, damage * stats.thorns, true); // perk: Thorns
+    if (stats.secondWind && save.hp > 0 && save.hp < stats.maxHp * 0.3 && save.playTime - secondWindAt >= stats.secondWind) {
+      // perk: Second wind
+      secondWindAt = save.playTime;
+      save.hp += stats.maxHp * 0.3;
+      pop('Second wind!', save.player.x, 2.8, save.player.z, 'ar-pop--gold');
+    }
     pop(`-${damage}`, save.player.x, 2.3, save.player.z, 'ar-pop--hurt');
     sfx.hurt();
     frame.classList.remove('is-hurt');
@@ -1053,7 +1273,7 @@ export function mount({ root, store, leave }) {
         'div',
         { class: 'ar-panel ar-panel--small' },
         h('h2', { class: 'ar-panel__title' }, 'Defeated'),
-        h('p', null, 'You wake up in the clearing. Nothing is lost.'),
+        h('p', null, world.day ? 'The dungeon run is over. You wake up in the forest; your finds are kept.' : 'You wake up in the clearing. Nothing is lost.'),
         h('button', { class: 'ar-btn ar-btn--primary', type: 'button', onclick: revive }, 'Back to the clearing'),
       ),
     );
@@ -1063,10 +1283,19 @@ export function mount({ root, store, leave }) {
 
   function revive() {
     closePanel();
+    if (world.day) {
+      save.hp = stats.maxHp;
+      fight.reset();
+      clearBlasts();
+      ui.boss(null);
+      loadWorld('forest', arrivalIn('forest', DUNGEON_ID));
+      return;
+    }
     save.hp = stats.maxHp;
     save.player = { x: 0, z: 0, facing: Math.PI };
     for (const e of enemies) if (e.state === 'chase') e.state = 'return';
     fight.reset();
+    clearBlasts();
     for (const s of [...shots]) remove(shots, s);
     ui.boss(null);
     camera.position.set(0, 0, 0).addScaledVector(CAMERA_OFFSET, zoom);
@@ -1150,6 +1379,64 @@ export function mount({ root, store, leave }) {
     persist();
   }
 
+  /** One of three perks (every 5 levels). Can be put off: the Hero button shows how many are waiting. */
+  function choosePerk() {
+    if (disposed || perksPending(save.level, save.perks) === 0) return;
+    if (panel && panel !== 'perk') closePanel();
+    if (!panel && !openPanel('perk')) return;
+    const offer = perkOffer(save.perks, save.cycle);
+    const waiting = perksPending(save.level, save.perks);
+    const take = (id) => {
+      save.perks[id] = (save.perks[id] ?? 0) + 1;
+      refreshStats();
+      persist();
+      sfx.levelUp();
+      if (perksPending(save.level, save.perks) > 0) {
+        panel = null;
+        choosePerk();
+      } else {
+        closePanel();
+        showBanner(`${getPerk(id).name}${save.perks[id] > 1 ? ` ${'I'.repeat(save.perks[id])}` : ''}`);
+      }
+    };
+    mountNodes(
+      overlay,
+      h(
+        'div',
+        { class: 'ar-panel ar-panel--wide ar-perks', role: 'dialog', 'aria-label': 'Choose a perk' },
+        panelHead({ title: 'Choose a perk', meta: waiting > 1 ? `${waiting} choices waiting. Each perk can be taken up to ${MAX_RANK} times.` : `Each perk can be taken up to ${MAX_RANK} times.`, onClose: closePanel }),
+        h(
+          'div',
+          { class: 'ar-perks__cards' },
+          offer.map((id) => {
+            const p = getPerk(id);
+            const rank = save.perks[id] ?? 0;
+            return h(
+              'button',
+              { class: 'ar-perk', type: 'button', onclick: () => take(id) },
+              h('span', { class: 'ar-perk__name' }, p.name),
+              h('span', { class: 'ar-perk__rank', 'aria-label': `Rank ${rank + 1} of ${MAX_RANK}` }, Array.from({ length: MAX_RANK }, (_, i) => h('span', { class: `ar-perk__pip${i <= rank ? ' is-on' : ''}${i === rank ? ' is-new' : ''}` }))),
+              h('span', { class: 'ar-perk__text' }, perkText(id, rank + 1)),
+              rank > 0 && h('span', { class: 'ar-perk__was' }, `Now: ${perkText(id, rank)}`),
+            );
+          }),
+        ),
+        h('button', { class: 'ar-btn ar-btn--link', type: 'button', onclick: closePanel }, 'Choose later'),
+      ),
+    );
+  }
+
+  function resetPerks() {
+    const cost = perkResetCost(save.level);
+    if (save.gold < cost || !Object.keys(save.perks).length) return false;
+    save.gold -= cost;
+    save.perks = {};
+    refreshStats();
+    save.hp = Math.min(save.hp, stats.maxHp);
+    persist();
+    return true;
+  }
+
   function setLook(slot, id) {
     if (id === null) delete save.looks[slot];
     else save.looks[slot] = id;
@@ -1176,6 +1463,7 @@ export function mount({ root, store, leave }) {
         },
         equipStaff,
         setLook,
+        choosePerk: () => choosePerk(),
         look: () => currentLook(),
         upgrade(staff) {
           const cost = save.weapons[staff] === undefined ? null : upgradeCost(save.weapons[staff]);
@@ -1198,6 +1486,8 @@ export function mount({ root, store, leave }) {
       save,
       actions: {
         close: closePanel,
+        resetPerks,
+        choosePerk: () => choosePerk(),
         buy(id, price) {
           if (save.items.includes(id) || save.gold < price) return false;
           save.gold -= price;
@@ -1527,7 +1817,7 @@ export function mount({ root, store, leave }) {
   }
 
   function updateHud() {
-    ui.stats({ hp: save.hp, maxHp: stats.maxHp, xp: save.xp, xpNeeded: xpToNext(save.level), level: save.level, gold: save.gold });
+    ui.stats({ hp: save.hp, maxHp: stats.maxHp, xp: save.xp, xpNeeded: xpToNext(save.level), level: save.level, gold: save.gold, perks: perksPending(save.level, save.perks) });
   }
 
   function showWeapon() {
@@ -1608,7 +1898,19 @@ export function mount({ root, store, leave }) {
     },
     newGamePlus: () => startNewGamePlus(),
     revealMap: () => explored.fill(1),
+    refresh: () => (refreshStats(), (save.hp = stats.maxHp)),
+    spawn(kindId, x, z, level, elite) {
+      const e = createEnemy({ id: `test-${Math.random().toString(36).slice(2, 7)}`, camp: `test-${kindId}`, kind: kindId, level, x, z }, world.module.kinds[kindId], false, { elite });
+      enemies.push(e);
+      return e.id;
+    },
     openMap: () => openMap(),
+    get run() {
+      return run && { ...run, twist: world.twist, dungeonWorld: world.day?.world };
+    },
+    get dungeonGate() {
+      return world?.gates.find((g) => g.to === DUNGEON_ID) ?? null;
+    },
     get zoom() {
       return zoom;
     },

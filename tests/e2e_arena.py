@@ -122,7 +122,7 @@ def main():
             box = page.locator(".ar-root").bounding_box()
             assert box == {"x": 0, "y": 0, "width": 412, "height": 860}, box
             # On a tall phone screen the camera stands back so the staff's reach fits.
-            assert 1.7 < page.evaluate(f"{GAME}.zoom") < 2.2, page.evaluate(f"{GAME}.zoom")
+            wait_until(page, f"1.7 < {GAME}.zoom && {GAME}.zoom < 2.2", 20000)  # the camera eases into place
             assert page.evaluate(f"{GAME}.world") == "forest"
             loaded = [u.split("/worlds/")[1] for u in requests if "/worlds/" in u]
             assert "forest.js" in loaded and not any(w in loaded for w in ["desert.js", "frozen.js", "swamp.js", "volcano.js"]), loaded
@@ -392,6 +392,60 @@ def main():
             assert page.evaluate(f"{GAME}.save.level") == 30
             assert page.evaluate(f"[{GAME}.save.appearance.hair, {GAME}.save.appearance.glasses]") == ["spiky", True]
             expect(page.get_by_role("dialog", name="Your hero")).to_have_count(0)  # only for a new hero
+
+            # 11a. Perks: one choice every 5 levels; level 30 has six waiting.
+            expect(page.locator(".ar-herobtn__badge")).to_have_text("6")
+            page.get_by_role("button", name="Hero").click()
+            hero = page.get_by_role("dialog", name="Hero")
+            hero.get_by_role("tab", name="Stats").click()
+            hero.get_by_role("button", name="Choose a perk (6 waiting)").click()
+            perks = page.get_by_role("dialog", name="Choose a perk")
+            expect(perks.locator(".ar-perk")).to_have_count(3)
+            shot(page, "8-perks")
+            perks.locator(".ar-perk").first.click()
+            assert page.evaluate(f"Object.values({GAME}.save.perks).reduce((a, b) => a + b, 0)") == 1
+            expect(page.locator(".ar-herobtn__badge")).to_have_text("5")
+            if page.get_by_role("dialog").count():
+                page.keyboard.press("Escape")
+            expect(page.get_by_role("dialog")).to_have_count(0)
+
+            # 11a. Elites: a ring, a star on the label, three times the health, and a better drop.
+            elite = page.evaluate(f"(() => {{ const g = {GAME}; const me = g.save.player; return g.spawn('slime', me.x + 3, me.z, 30, 'armoured'); }})()")
+            info = page.evaluate(f"(() => {{ const e = {GAME}.enemies.find((x) => x.id === '{elite}'); return [e.elite, e.maxHp]; }})()")
+            assert info[0] == "armoured", info
+            page.evaluate(f"{GAME}.enemies.find((x) => x.id === '{elite}').hp = 1")
+            wait_until(page, f"{GAME}.enemies.find((x) => x.id === '{elite}').hp <= 0", 60000)
+
+            # 11a. The daily dungeon: a portal in the clearing, open after the forest's boss.
+            portal = page.evaluate(f"(() => {{ const g = {GAME}.dungeonGate; return [g.x, g.z, g.open]; }})()")
+            assert portal[2], portal
+            put(page, portal[0], portal[1] - 1.5)
+            page.keyboard.down("KeyS")  # the portal is south of the middle
+            wait_until(page, f"{GAME}.world === 'dungeon' && !{GAME}.loading", 30000)
+            page.keyboard.up("KeyS")
+            run = page.evaluate(f"{GAME}.run")
+            assert run["dungeonWorld"] in ("forest", "desert") and not run["done"], run
+            expect(page.locator(".ar-timer")).to_be_visible()
+            expect(page.locator(".ar-worldname")).to_contain_text("Daily dungeon")
+            expect(page.locator(".ar-notice")).to_contain_text("Beat the boss")
+            page.wait_for_timeout(600)
+            shot(page, "9-dungeon")
+            # Straight to the boss (kept alive by the test), and down it goes.
+            page.evaluate(f"(() => {{ const g = {GAME}; const b = g.layout.boss; g.save.player.x = b.x + Math.cos(b.entry) * 6; g.save.player.z = b.z + Math.sin(b.entry) * 6; window.__keep = setInterval(() => {{ g.save.hp = g.save.hp > 0 ? 9999 : g.save.hp; }}, 50); }})()")
+            wait_until(page, f"{GAME}.fight.active", 60000)
+            page.evaluate(f"{GAME}.boss.hp = 1")
+            wait_until(page, f"{GAME}.boss.hp <= 0", 90000)
+            done = page.get_by_role("dialog", name="Dungeon cleared")
+            expect(done).to_be_visible(timeout=20000)
+            page.evaluate("clearInterval(window.__keep)")
+            expect(done).to_contain_text("Best ever")
+            shot(page, "9-dungeon-done")
+            record = page.evaluate(f"{GAME}.save.dungeon")
+            assert record["clears"] == 1 and record["best"] > 0 and record["day"] == run["key"], record
+            done.get_by_role("button", name="Back to the forest").click()
+            wait_until(page, f"{GAME}.world === 'forest' && !{GAME}.loading", 30000)
+            expect(page.locator(".ar-timer")).to_be_hidden()
+            assert page.evaluate(f"{GAME}.dungeonGate.open")
 
             # 11b. New Game+ after the last boss: same worlds, stronger enemies.
             beaten = {"game": "arena", "version": 3, "save": {"version": 3, "level": 60, "gold": 1000, "world": "volcano", "player": {"x": 0, "z": 0},

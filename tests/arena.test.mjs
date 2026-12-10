@@ -361,3 +361,95 @@ test('hero appearance: chosen once, checked on loading, unknown values fall back
   assert.equal(normalizeAppearance('nonsense'), null);
   assert.equal(normalizeAppearance({ glasses: true }).glasses, true);
 });
+
+test('perks: one choice every 5 levels, three offered, ranks stack into the stats', async () => {
+  const { PERKS, MAX_RANK, normalizePerks, perkBonus, perkOffer, perkResetCost, perksEarned, perksPending } = await import('../apps/games/arena/perks.js');
+  const { heroStats } = await import('../apps/games/arena/stats.js');
+  assert.equal(perksEarned(4), 0);
+  assert.equal(perksEarned(5), 1);
+  assert.equal(perksEarned(150), 30);
+  assert.ok(PERKS.length * MAX_RANK >= 30, 'enough perks for every choice');
+  assert.equal(perksPending(12, { might: 1 }), 1);
+  // The same three for the same choice; never a perk at its highest rank.
+  const offer = perkOffer({ might: 3 });
+  assert.equal(offer.length, 3);
+  assert.equal(new Set(offer).size, 3);
+  assert.deepEqual(perkOffer({ might: 3 }), offer);
+  assert.ok(!offer.includes('might'));
+  assert.notDeepEqual(perkOffer({ might: 3, vigor: 1 }), offer);
+  // Effects.
+  assert.equal(perkBonus({ might: 2, vigor: 1 }).power, 16);
+  const base = { level: 20, gear: {}, weapons: { spark: 0 }, equipped: 'spark', perks: {} };
+  const a = heroStats(base);
+  const b = heroStats({ ...base, perks: { might: 2, vigor: 1, keen: 1, second: 2 } });
+  assert.equal(b.hit, Math.round(a.hit * 1.16));
+  assert.equal(b.maxHp, Math.round(a.maxHp * 1.12));
+  assert.equal(b.crit, 0.06);
+  assert.equal(b.secondWind, 45);
+  assert.equal(a.crit, 0);
+  // Loading: unknown ids and too many ranks are dropped.
+  assert.deepEqual(normalizePerks({ might: 5, nonsense: 2, vigor: 'x' }, 10), { might: 2 });
+  assert.deepEqual(normalizePerks({ might: 1 }, 3), {});
+  assert.equal(perkResetCost(40), 1000);
+  assert.deepEqual(normalizeSave({ ...newSave(), level: 20, perks: { leech: 2, iron: 1 } }).perks, { leech: 2, iron: 1 });
+});
+
+test('elites: rare, tougher, better paid; a dungeon twist can make every one elite', async () => {
+  const { ELITE_CHANCE, ELITE_TRAITS, eliteStats, rollElite } = await import('../apps/games/arena/elites.js');
+  const { seeded } = await import('../apps/games/arena/logic.js');
+  let n = 0;
+  const rng = seeded(4);
+  for (let i = 0; i < 5000; i += 1) if (rollElite(rng)) n += 1;
+  assert.ok(Math.abs(n / 5000 - ELITE_CHANCE) < 0.02, `${n} elites in 5000`);
+  assert.ok(ELITE_TRAITS.some((t) => t.id === rollElite(() => 0)));
+  assert.equal(rollElite(() => 0.99), null);
+  assert.ok(rollElite(() => 0.99, true));
+  const base = { hp: 100, maxHp: 100, damage: 10, speed: 2, xp: 5, gold: 3, radius: 0.5 };
+  const swift = eliteStats(base, 'swift');
+  assert.deepEqual([swift.maxHp, swift.damage, swift.speed, swift.xp, swift.gold], [300, 14, 3.2, 15, 9]);
+  assert.equal(eliteStats(base, 'healer').speed, 2);
+});
+
+test('daily dungeon: the same for everyone on a day, different the next, always passable', async () => {
+  const { TWISTS, clock, dayKey, dungeonOfDay, recordClear } = await import('../apps/games/arena/dungeon.js');
+  const { reachable } = await import('../apps/games/arena/layout.js');
+  assert.equal(dayKey(new Date(2026, 11, 9, 23, 59)), '2026-12-09');
+  const worlds = ['forest', 'desert', 'frozen'];
+  const a = dungeonOfDay('2026-12-09', worlds);
+  const b = dungeonOfDay('2026-12-09', worlds);
+  assert.deepEqual([a.world, a.twist, a.layout.walls.length], [b.world, b.twist, b.layout.walls.length]);
+  const seen = new Set();
+  const twists = new Set();
+  for (let d = 1; d <= 14; d += 1) {
+    const day = dungeonOfDay(`2027-01-${String(d).padStart(2, '0')}`, worlds);
+    assert.ok(worlds.includes(day.world));
+    assert.ok(TWISTS.some((t) => t.id === day.twist));
+    seen.add(day.layout.walls.length);
+    twists.add(day.twist);
+    const l = day.layout;
+    assert.equal(l.rooms.filter((r) => r.kind === 'boss').length, 1);
+    assert.ok(l.rooms.filter((r) => r.kind === 'fight').length >= 3);
+    for (const target of [l.boss, l.leave, l.gate, ...l.chests, ...l.rooms]) assert.ok(reachable(l, target), `day ${d}: ${JSON.stringify(target)} is cut off`);
+  }
+  assert.ok(seen.size > 8, 'the layout changes from day to day');
+  assert.ok(twists.size >= 3, 'the twist changes from day to day');
+  // Only worlds the hero has opened.
+  assert.equal(dungeonOfDay('2027-02-02', ['forest']).world, 'forest');
+});
+
+test('daily dungeon: best times of the day and of all time', async () => {
+  const { clock, recordClear } = await import('../apps/games/arena/dungeon.js');
+  let r = recordClear(null, '2026-12-09', 300);
+  assert.deepEqual(r, { day: '2026-12-09', today: 300, best: 300, clears: 1 });
+  r = recordClear(r, '2026-12-09', 280);
+  assert.deepEqual(r, { day: '2026-12-09', today: 280, best: 280, clears: 2 });
+  r = recordClear(r, '2026-12-10', 320); // a new day: today's best starts over, the record stays
+  assert.deepEqual(r, { day: '2026-12-10', today: 320, best: 280, clears: 3 });
+  assert.equal(clock(247.9), '4:07');
+  assert.equal(clock(0), '0:00');
+  // Saved and loaded; nonsense is dropped.
+  const s = normalizeSave({ ...newSave(), dungeon: { ...r, chest: '2026-12-10' } });
+  assert.deepEqual(s.dungeon, { ...r, chest: '2026-12-10' });
+  assert.deepEqual(normalizeSave({ ...newSave(), dungeon: { day: 'x', today: -4, best: 'a', clears: 2 } }).dungeon, { day: null, today: null, best: null, clears: 2, chest: null });
+  assert.equal(normalizeSave(newSave()).dungeon, null);
+});

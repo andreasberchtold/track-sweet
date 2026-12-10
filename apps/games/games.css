@@ -680,6 +680,8 @@ body.gm-fullscreen .pa-toasts {
   left: 50%;
   top: calc(118px + env(safe-area-inset-top));
   transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 24px);
 }
 
 .ar-notice__card {
@@ -691,7 +693,7 @@ body.gm-fullscreen .pa-toasts {
   border-radius: 14px;
   background: var(--ar-panel);
   font-weight: 700;
-  white-space: nowrap;
+  text-wrap: balance;
   animation: ar-in 0.25s ease-out;
 }
 
@@ -2123,4 +2125,186 @@ body.gm-fullscreen .pa-toasts {
   .ar-looks--split .ar-preview {
     height: 170px;
   }
+}
+
+/* Critical hits (perk: Keen eye). */
+.ar-pop--crit {
+  color: #ffd25a;
+  font-size: 1.35rem;
+}
+
+/* The Hero button: a badge when perks are waiting to be chosen. */
+.ar-herobtn {
+  position: relative;
+}
+
+.ar-herobtn__badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--ar-gold);
+  color: #2a1d05;
+  font: 800 0.75rem/20px var(--font-body);
+  text-align: center;
+  box-shadow: 0 0 0 2px #1b1630;
+  animation: ar-badge 1.6s ease-in-out infinite;
+}
+
+@keyframes ar-badge {
+  50% {
+    transform: scale(1.15);
+  }
+}
+
+/* Choosing a perk: three cards. */
+.ar-perks {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: min(100%, 640px);
+}
+
+.ar-perks__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.ar-perk {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 16px 14px;
+  border: 1px solid var(--ar-line);
+  border-radius: 16px;
+  background: linear-gradient(160deg, rgb(143 123 255 / 0.16), rgb(255 255 255 / 0.03));
+  color: var(--ar-ink);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition:
+    transform 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.ar-perk:hover,
+.ar-perk:focus-visible {
+  border-color: var(--ar-gold);
+  transform: translateY(-2px);
+  outline: none;
+}
+
+.ar-perk__name {
+  font: 800 1.1rem/1.2 var(--font-display);
+}
+
+.ar-perk__text {
+  color: var(--ar-ink);
+  line-height: 1.35;
+}
+
+.ar-perk__was {
+  font-size: 0.8rem;
+  color: var(--ar-ink-2);
+}
+
+.ar-perk__rank {
+  display: flex;
+  gap: 4px;
+}
+
+.ar-perk__pip {
+  width: 18px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 0.15);
+}
+
+.ar-perk__pip.is-on {
+  background: var(--ar-gold);
+}
+
+.ar-perk__pip.is-new {
+  animation: ar-badge 1.2s ease-in-out infinite;
+}
+
+.ar-perk__rank--small {
+  display: inline-flex;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.ar-perk__rank--small .ar-perk__pip {
+  width: 10px;
+  height: 4px;
+}
+
+.ar-statrow--perk strong {
+  font-weight: 600;
+  text-align: right;
+}
+
+.ar-btn--link {
+  justify-self: center;
+  background: none;
+  border: 0;
+  color: var(--ar-ink-2);
+  text-decoration: underline;
+}
+
+.ar-shop__reset {
+  display: grid;
+  gap: 8px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ar-line);
+}
+
+/* Elite enemies: their trait when the fight starts, and a healer's pulse. */
+.ar-pop--elite {
+  color: #ffe08a;
+  font-size: 1rem;
+  letter-spacing: 0.02em;
+}
+
+.ar-pop--heal {
+  color: #7dffb0;
+  font-size: 1.1rem;
+}
+
+/* ---- Daily dungeon ---- */
+
+.ar-timer {
+  justify-self: start;
+  font: 700 0.9rem/1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  color: #ffd79a;
+}
+
+.ar-timer[hidden] {
+  display: none;
+}
+
+.ar-dungeondone__time {
+  margin: 0 0 12px;
+  text-align: center;
+  font: 700 2.6rem/1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  color: #ffd79a;
+}
+
+.ar-dungeondone .ar-statrow {
+  justify-self: stretch;
+  text-align: left;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--ar-line);
+}
+
+.ar-statrow.is-record span:last-child {
+  color: #ffd79a;
+  font-weight: 700;
 }

@@ -361,6 +361,39 @@ whole world. Only what you have walked near is shown, saved per world:
 cliffs, water, the bridge, camps, chests not yet opened, gates and the
 boss.
 
+Elites: about one enemy in twelve is an elite: bigger, with a gold ring
+and a star on its level, three times the health, harder hits, three times
+the gold and experience, and a good chance of a rare or better item. Each
+has one trait, announced when it wakes: swift (60 % faster), armoured
+(takes half damage), splitting (two smaller copies when it falls), healer
+(heals its camp now and then), vampiric (heals from the damage it deals)
+or explosive (leaves a blast behind when it falls; step out of the red
+circle).
+
+Perks: every 5 levels you choose one of three perks (a badge on the Hero
+button shows how many are waiting; "Choose later" keeps them, and the
+Stats tab has "Choose a perk"). Sixteen perks with three ranks each:
+power, attack speed, health, regeneration, move speed, critical hits,
+healing on kills, more damage to bosses and elites, gold, experience,
+luck, range, splash, less damage taken, thorns and a second wind that
+heals you once at low health. The merchant lets you choose them all again
+for gold (25 × your level).
+
+Daily dungeon: once the forest's boss is beaten, a portal at the south of
+the forest clearing leads to the dungeon of the day: the same for
+everyone on a day, new the next (`dungeon.js`). It is a short run of about
+five minutes through walled rooms and corridors with the creatures of one
+of the worlds you have opened, a hidden treasure room (its chest opens
+once a day), and that world's boss in the last room. Every day has one
+twist: swarm (twice as many enemies), frenzy (enemies 40 % faster), no
+healing, champions (every enemy an elite), glass cannon (everyone deals
+double damage) or darkness. Enemies do not come back, and the clock runs
+from the first step. Beating the boss stops the clock, records the time
+(best of the day and best ever, shown on the portal), drops two items and
+opens the way out. The boss's gold and experience are smaller than a
+world boss's, since it can be fought on every run. Falling or leaving
+ends the run; what you found is kept.
+
 New Game+: after beating the last boss, start the same five worlds again
 (offered right away, or later in the settings). Every enemy and boss is
 45 levels stronger per round, their gear is stronger ("NG+1", stats ×1.8,
@@ -429,7 +462,9 @@ targets), `stats.js` (the hero's numbers from level, gear and staff),
 `weapons.js`, `gear.js` (the item catalog, drops, prices, New Game+
 items), `save.js`, `layout.js` (each world's cliffs, river, rocks,
 landmark, chests and boss plateau, seeded and checked to be reachable),
-`worlds/index.js` (the list of worlds and where gates are). A world's
+`worlds/index.js` (the list of worlds and where gates are), `perks.js`,
+`elites.js` and `dungeon.js` (the day's dungeon, twist, rooms and records;
+its look is `worlds/dungeon.js`). A world's
 outline is a list of distances from the middle all the way round
 (`layout.edge`); the hero, enemies, camps, decorations, the ground and the
 edge wall all follow it. The boss fights

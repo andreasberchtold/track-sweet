@@ -1,14 +1,15 @@
-// The hero's real numbers: level + equipment + weapon and its upgrade.
+// The hero's real numbers: level + equipment + weapon and its upgrade + perks.
 // Used by the game (combat) and by the Hero screen (what an item or an
 // upgrade changes, in concrete numbers).
 
 import { playerStats } from './logic.js';
 import { gearBonus } from './gear.js';
+import { perkBonus } from './perks.js';
 import { MAX_UPGRADE, isMelee, weaponEffect } from './weapons.js';
 
 /**
- * save: { level, gear, weapons, equipped }. Optional overrides: { gear,
- * equipped, upgrade } to ask "what if".
+ * save: { level, gear, weapons, equipped, perks }. Optional overrides:
+ * { gear, equipped, upgrade, perks } to ask "what if".
  */
 export function heroStats(save, overrides = {}) {
   const gear = overrides.gear ?? save.gear ?? {};
@@ -17,22 +18,32 @@ export function heroStats(save, overrides = {}) {
   const base = playerStats(save.level);
   const bonus = gearBonus(gear);
   const effect = weaponEffect(weapon, upgrade);
-  const maxHp = Math.round(base.maxHp * (1 + bonus.health / 100));
-  const cooldown = (effect.cooldown * base.haste) / (1 + bonus.haste / 100);
+  const perk = perkBonus(overrides.perks ?? save.perks);
+  const maxHp = Math.round(base.maxHp * (1 + bonus.health / 100) * (1 + perk.health / 100));
+  const cooldown = (effect.cooldown * base.haste) / (1 + bonus.haste / 100) / (1 + perk.haste / 100);
   return {
     melee: isMelee(weapon),
     maxHp,
-    hit: Math.max(1, Math.round(base.damage * effect.damage * (1 + bonus.power / 100))),
+    hit: Math.max(1, Math.round(base.damage * effect.damage * (1 + bonus.power / 100) * (1 + perk.power / 100))),
     cooldown,
     attacksPerSecond: 1 / cooldown,
-    range: effect.range,
+    range: effect.range * (1 + perk.range / 100),
     arc: effect.arc,
-    speed: base.speed * (1 + bonus.speed / 100),
-    regen: maxHp * 0.015 * (1 + bonus.regen / 100),
-    luck: bonus.luck,
+    speed: base.speed * (1 + bonus.speed / 100) * (1 + perk.speed / 100),
+    regen: maxHp * 0.015 * (1 + bonus.regen / 100) * (1 + perk.regen / 100),
+    luck: bonus.luck + perk.luck,
     block: effect.block,
     targets: effect.targets,
-    splash: effect.splash,
+    splash: effect.splash && { ...effect.splash, radius: effect.splash.radius * (1 + perk.splash / 100) },
+    // Perks that change rules in combat (game.js).
+    crit: perk.crit / 100,
+    leech: perk.leech / 100,
+    slayer: perk.slayer / 100,
+    goldFind: perk.gold / 100,
+    xpFind: perk.xp / 100,
+    armour: perk.armour / 100,
+    thorns: perk.thorns / 100,
+    secondWind: perk.secondWind ? [60, 45, 30][perk.secondWind - 1] : 0,
     chains: effect.chains,
     chainRange: effect.chainRange,
     falloff: effect.falloff,

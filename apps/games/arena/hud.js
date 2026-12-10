@@ -15,9 +15,11 @@ export function createHud(actions) {
   const xpFill = h('span', { class: 'ar-bar__fill' });
   const levelText = h('span', { class: 'ar-level' });
   const goldText = h('span');
+  const heroBadge = h('span', { class: 'ar-herobtn__badge', hidden: true, 'aria-label': 'Perks to choose' });
   const weaponDot = h('span', { class: 'ar-weaponpill__dot' });
   const weaponText = h('span');
   const worldText = h('span', { class: 'ar-worldname' });
+  const timerText = h('span', { class: 'ar-chip ar-timer', hidden: true, 'aria-label': 'Dungeon time' });
   const bossName = h('span', { class: 'ar-bossbar__name' });
   const bossFill = h('span', { class: 'ar-bar__fill' });
   const bossBar = h('div', { class: 'ar-bossbar', hidden: true }, bossName, h('div', { class: 'ar-bar ar-bar--boss' }, bossFill));
@@ -49,7 +51,7 @@ export function createHud(actions) {
         'div',
         { class: 'ar-hud__right' },
         h('span', { class: 'ar-chip ar-gold', 'aria-label': 'Gold' }, h('span', { class: 'ar-gold__coin' }), goldText),
-        h('button', { class: 'ar-chip ar-chip--button ar-herobtn', type: 'button', onclick: () => actions.hero() }, h('span', { class: 'ar-herobtn__icon' }), 'Hero'),
+        h('button', { class: 'ar-chip ar-chip--button ar-herobtn', type: 'button', onclick: () => actions.hero() }, h('span', { class: 'ar-herobtn__icon' }), 'Hero', heroBadge),
         h('button', { class: 'ar-chip ar-chip--button ar-chip--icon', type: 'button', 'aria-label': 'Settings', onclick: () => actions.settings() }, '⚙'),
       ),
     ),
@@ -62,6 +64,7 @@ export function createHud(actions) {
         h('div', { class: 'ar-bar ar-bar--hp', role: 'img', 'aria-label': 'Health' }, hpFill, hpText),
         h('div', { class: 'ar-xprow' }, levelText, h('div', { class: 'ar-bar ar-bar--xp', role: 'img', 'aria-label': 'Experience' }, xpFill)),
         worldText,
+        timerText,
       ),
       mapCanvas,
     ),
@@ -88,7 +91,12 @@ export function createHud(actions) {
     front: [top, bossBar, weaponPill, interact, notice, banner, hint],
     last: [fade],
 
-    stats({ hp, maxHp, xp, xpNeeded, level, gold }) {
+    stats({ hp, maxHp, xp, xpNeeded, level, gold, perks = 0 }) {
+      if (shown.perks !== perks) {
+        shown.perks = perks;
+        heroBadge.hidden = !perks;
+        heroBadge.textContent = String(perks);
+      }
       setWidth(hpFill, 'hp', Math.max(0, hp) / maxHp);
       setText(hpText, 'hpText', `${Math.ceil(Math.max(0, hp))} / ${maxHp}`);
       setWidth(xpFill, 'xp', xp / xpNeeded);
@@ -102,6 +110,11 @@ export function createHud(actions) {
     world(name, colour) {
       worldText.textContent = name;
       worldText.style.color = colour;
+    },
+    /** The dungeon's clock: null hides it. */
+    timer(text) {
+      timerText.hidden = text == null;
+      if (text != null) setText(timerText, 'timer', text);
     },
     get worldName() {
       return worldText.textContent;

@@ -245,26 +245,29 @@ export function enemyShot(colour, size) {
 const LABEL_COLOURS = { easy: '#b9b4c9', even: '#ffffff', hard: '#ffb347', deadly: '#ff5c61' };
 
 /** "Lv 5" above an enemy, coloured by how it compares to the hero. */
-export function levelLabel() {
+export function levelLabel(elite = false) {
+  // Elites get a star and a wider sign.
   const canvas = document.createElement('canvas');
-  canvas.width = 128;
+  canvas.width = elite ? 192 : 128;
   canvas.height = 48;
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthWrite: false }));
-  sprite.scale.set(1.0, 0.375, 1);
+  sprite.scale.set(elite ? 1.5 : 1.0, 0.375, 1);
   sprite.visible = false;
   function draw(level, rating) {
     const c = canvas.getContext('2d');
-    c.clearRect(0, 0, 128, 48);
+    const text = elite ? `★ Lv ${level}` : `Lv ${level}`;
+    const mid = canvas.width / 2;
+    c.clearRect(0, 0, canvas.width, 48);
     c.font = '800 34px system-ui, sans-serif';
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.lineWidth = 7;
     c.strokeStyle = 'rgba(20, 16, 34, 0.9)';
-    c.strokeText(`Lv ${level}`, 64, 26);
+    c.strokeText(text, mid, 26);
     c.fillStyle = LABEL_COLOURS[rating];
-    c.fillText(`Lv ${level}`, 64, 26);
+    c.fillText(text, mid, 26);
     texture.needsUpdate = true;
   }
   return { sprite, draw };

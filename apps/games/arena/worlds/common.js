@@ -451,7 +451,7 @@ export function buildTerrain(scene, layout, theme, rng) {
     shade: rng(),
     tilt: rng(),
   }));
-  cliffs.push(...edgeWall(rng, theme.shape === 'spire'));
+  if (theme.edge !== false) cliffs.push(...edgeWall(rng, theme.shape === 'spire'));
   const stone = textured(theme.cliff, 'stone', [2, 2], theme.shape === 'spire' ? { roughness: 0.45, metalness: 0.15 } : {});
   if (theme.shape === 'spire') {
     // Jagged black rock: a big cone and a smaller one leaning beside it.
