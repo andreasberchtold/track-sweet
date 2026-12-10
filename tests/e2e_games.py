@@ -8,6 +8,7 @@ The clock is fixed to a known day, and the answer for that day is read from
 the same word list the app uses.
 """
 import json
+import re
 import subprocess
 import sys
 import time
@@ -63,6 +64,18 @@ def play_of(page, day, guesses=None):
             return play
         page.wait_for_timeout(100)
     raise AssertionError(f"play of {day} with {guesses} guesses not saved: {play}")
+
+
+def sudoku_game(page, ready=None):
+    """The saved Sudoku in progress (saving is debounced)."""
+    for _ in range(50):
+        doc = json.loads(page.evaluate("localStorage.getItem('pa:demo:games')") or "null")
+        plays = doc["content"]["collections"]["plays"] if doc else []
+        game = next((p for p in plays if p["id"] == "sudoku-game"), None)
+        if game and (ready is None or ready(game)):
+            return game
+        page.wait_for_timeout(100)
+    raise AssertionError(f"sudoku game not saved: {game}")
 
 
 def main():
@@ -217,6 +230,101 @@ def main():
             type_word(page, today["others"][1])
             shot(page, "7-dark")
 
+            context.close()
+
+            # 13. Sudoku: choose a difficulty, play with the number pad, notes, undo, a hint, pause.
+            context = browser.new_context(viewport={"width": 412, "height": 915}, device_scale_factor=2, reduced_motion="reduce")
+            context.route("**/site.config.js", lambda r: r.fulfill(content_type="text/javascript", body=demo_config))
+            page = context.new_page()
+            page.clock.set_fixed_time(datetime.fromisoformat(f"{DAY}T10:00:00"))
+            page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.goto(BASE)
+            card = page.get_by_role("link", name="Sudoku")
+            expect(card).to_contain_text("Not played yet")
+            card.click()
+            expect(page).to_have_url(BASE + "#sudoku")
+            page.evaluate("document.querySelectorAll('.pa-notice').forEach((n) => n.remove())")
+            levels = page.locator(".sd-level")
+            expect(levels).to_have_count(4)
+            no_scroll(page)
+            shot(page, "8-sudoku-home")
+            levels.filter(has_text="Easy").click()
+            game = sudoku_game(page)
+            assert 34 <= sum(c != "0" for c in game["puzzle"]) <= 41, game["puzzle"]
+            cells = page.locator(".sd-cell")
+            expect(cells).to_have_count(81)
+            empties = [i for i, c in enumerate(game["puzzle"]) if c == "0"]
+            sol = game["solution"]
+            pad = page.locator(".sd-pad")
+            # A wrong number: marked, counted; Undo takes it back (the mistake stays counted).
+            first = empties[0]
+            cells.nth(first).click()
+            expect(cells.nth(first)).to_have_class(re.compile("is-selected"))
+            wrong = str(int(sol[first]) % 9 + 1)
+            pad.get_by_role("button", name=re.compile(f"^{wrong},")).click()
+            expect(cells.nth(first)).to_have_class(re.compile("is-wrong"))
+            expect(page.locator(".sd-mistakes")).to_have_text("1 mistake")
+            page.get_by_role("button", name="Undo").click()
+            expect(cells.nth(first)).to_have_text("")
+            # Notes: small numbers in the square, then cleared when the right number goes in nearby.
+            page.get_by_role("button", name="Notes").click()
+            expect(page.get_by_role("button", name="Notes on")).to_have_attribute("aria-pressed", "true")
+            pad.get_by_role("button", name=re.compile(f"^{sol[first]},")).click()
+            expect(cells.nth(first).locator(".sd-note")).to_have_count(9)
+            page.get_by_role("button", name="Notes on").click()
+            shot(page, "8-sudoku-play")
+            # Pause hides the numbers and stops the clock.
+            page.locator(".sd-clock").click()
+            expect(page.locator(".sd-paused")).to_be_visible()
+            page.locator(".sd-paused").click()
+            expect(page.locator(".sd-paused")).to_be_hidden()
+            # A hint fills the chosen square.
+            cells.nth(empties[1]).click()
+            page.get_by_role("button", name="Hint").click()
+            expect(cells.nth(empties[1])).to_have_text(sol[empties[1]])
+            # Saved as you go: a reload comes back to the same puzzle (paused until a tap).
+            sudoku_game(page, lambda g: g["values"][empties[1]] == sol[empties[1]])
+            page.reload()
+            page.evaluate("document.querySelectorAll('.pa-notice').forEach((n) => n.remove())")
+            expect(page.locator(".sd-paused")).to_be_visible()
+            expect(cells.nth(empties[1])).to_have_text(sol[empties[1]])
+            page.locator(".sd-paused").click()
+            # The keyboard: arrows move, digits fill.
+            cells.nth(empties[2]).click()
+            page.keyboard.press(sol[empties[2]])
+            expect(cells.nth(empties[2])).to_have_text(sol[empties[2]])
+            page.keyboard.press("ArrowRight")
+            expect(page.locator(".sd-cell.is-selected")).to_have_count(1)
+            # Small phone and a phone on its side: everything fits without scrolling.
+            for w, hgt in [(360, 640), (800, 360)]:
+                page.set_viewport_size({"width": w, "height": hgt})
+                page.wait_for_timeout(200)
+                no_scroll(page)
+                bottom = page.evaluate("Math.max(...[...document.querySelectorAll('.sd-pad, .sd-tools, .sd-boardwrap')].map((e) => e.getBoundingClientRect().bottom))")
+                assert bottom <= hgt, f"the controls end at {bottom}px on a {hgt}px screen"
+                shot(page, f"8-sudoku-{w}")
+            page.set_viewport_size({"width": 412, "height": 915})
+            # Solve the rest: the result, then the statistics.
+            for i in empties[3:] + [first]:
+                cells.nth(i).click()
+                page.keyboard.press(sol[i])
+            solved = page.get_by_role("dialog", name="Solved!")
+            expect(solved).to_be_visible()
+            expect(solved).to_contain_text("Hints")
+            shot(page, "8-sudoku-solved")
+            solved.get_by_role("button", name="Other difficulty").click()
+            expect(levels.filter(has_text="Easy")).to_contain_text("1 solved, best")
+            page.get_by_role("button", name="Statistics").click()
+            stats = page.get_by_role("dialog", name="Statistics")
+            expect(stats.locator(".sd-tile").first).to_contain_text("1")
+            expect(stats).to_contain_text("Days in a row")
+            stats.get_by_role("button", name="Hard").click()
+            expect(stats.locator(".sd-tile").first).to_contain_text("0")
+            shot(page, "8-sudoku-stats")
+            page.keyboard.press("Escape")
+            page.get_by_role("link", name="‹ All games").click()
+            expect(page.get_by_role("link", name="Sudoku")).to_contain_text("1 solved")
             context.close()
             browser.close()
         assert not errors, errors

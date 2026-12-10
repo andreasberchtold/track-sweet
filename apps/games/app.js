@@ -22,6 +22,12 @@ const GAMES = [
     load: () => import('./daily-word/game.js'),
   },
   {
+    id: 'sudoku',
+    name: 'Sudoku',
+    blurb: 'The classic 9 × 9 number puzzle in four difficulties, with notes, hints and your best times.',
+    load: () => import('./sudoku/game.js'),
+  },
+  {
     id: 'arena',
     name: 'Arena',
     blurb: 'Run through the woods while your mage fights on its own. Level up and last as long as you can.',

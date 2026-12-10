@@ -31,6 +31,7 @@ apps/
   jobs/                Jobs: collect postings, judge them, track applications
   games/               Games: a start screen for small games
     daily-word/          a five-letter word to guess every day
+    sudoku/              the classic number puzzle, four difficulties
     arena/               3D action RPG: five worlds, gear, bosses
       worlds/              one file per world, loaded when you go there
     lib/three/           three.js (3D engine, MIT licence), copied in
@@ -289,6 +290,28 @@ accepted as guesses. The guess list comes from the en_US Hunspell
 dictionary (SCOWL, see `LICENSE-words.txt`) via
 `scripts/daily-word-lists.py`. To add an answer, add it to `ANSWERS`;
 appending keeps the earlier days unchanged.
+
+**Sudoku.** The classic 9 × 9 puzzle. Choose Easy, Medium, Hard or
+Expert; every puzzle is new, has exactly one solution, and is checked for
+the steps it needs (easy and medium only ever need one obvious step at a
+time, hard needs pairs or pointing at least once, expert more). Tap a
+square, then a number on the pad below the board (each number shows how
+many are still to place and greys out when all nine are in). A wrong
+number turns red and counts as a mistake. "Notes" switches the pad to
+small pencil marks; placing a number clears it from the notes around it.
+"Undo", "Erase" and "Hint" (fills the chosen square, or the easiest one)
+are next to it. The clock stops when you tap it (the board is hidden),
+when you switch away, and while a panel is open. On a PC: arrow keys,
+1 to 9, Backspace, N for notes, Space to pause, Ctrl+Z. Everything fits on
+the screen without scrolling, on a phone held either way and on a PC.
+The game is saved as you play (id `sudoku-game`), so it can be finished
+later or on another device. Statistics (id `sudoku-stats`), for all
+difficulties or one: solved, share of started puzzles finished, best,
+average and last-10 average time, perfect games (no mistakes, no hints),
+mistakes and hints per game, days in a row with a solved puzzle, total
+time, and the times of the last ten games. The rules, the puzzle maker
+(`grade()` solves like a person to judge the difficulty) and the
+statistics are in `sudoku/logic.js`, tested in Node.
 
 **Arena** (3D action RPG). Full screen, with its own "‹ Games" button.
 A new game starts with choosing your hero: male or female, skin, hair and
@@ -564,11 +587,11 @@ reloads the app with fresh files. A copy served straight from the folder
 ## Testing
 
 ```
-npm test                          core, Drive backend, sign-in, versions, TMDB, SIMKL import, habits, jobs, jobs import helper, Daily Word, Arena (Node only)
+npm test                          core, Drive backend, sign-in, versions, TMDB, SIMKL import, habits, jobs, jobs import helper, Daily Word, Sudoku, Arena (Node only)
 python3 tests/e2e_movies.py       movie tracker in Chrome, demo mode
 python3 tests/e2e_habits.py       habit tracker in Chrome, demo mode
 python3 tests/e2e_jobs.py         jobs app in Chrome, demo mode
-python3 tests/e2e_games.py        games / Daily Word in Chrome, demo mode, fixed date
+python3 tests/e2e_games.py        games / Daily Word and Sudoku in Chrome, demo mode, fixed date
 python3 tests/e2e_arena.py        Arena (3D) in Chrome, demo mode
 python3 tests/e2e_drive_flow.py   sign-in and Drive flow in Chrome
 ```
