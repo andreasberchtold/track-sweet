@@ -5,7 +5,7 @@ import { h, mount } from '../../../core/dom.js';
 import { panelHead } from './ui.js';
 
 /**
- * ctx: { message, settings: { sound, map }, fullscreen: { supported, active },
+ * ctx: { message, settings: { sound, map, light }, fullscreen: { supported, active },
  * actions: { close, setSound(on), setMap(on), fullscreen(), exportSave(),
  * importSave(file), reset(), leave(), newGamePlus() },
  * newGamePlus: null or { round } when the last boss has been beaten this round }
@@ -57,7 +57,7 @@ export function renderSettings(container, { message, settings, fullscreen, newGa
         'div',
         { class: 'ar-panel__body' },
         message && h('p', { class: 'ar-message', role: 'status' }, message),
-        h('div', { class: 'ar-settings__group' }, toggle('Sound effects', settings.sound, actions.setSound), toggle('Map in the corner', settings.map, actions.setMap)),
+        h('div', { class: 'ar-settings__group' }, toggle('Sound effects', settings.sound, actions.setSound), toggle('Map in the corner', settings.map, actions.setMap), toggle('Light mode', settings.light, actions.setLight)),
         fullscreen.supported && h('button', { class: 'ar-btn', type: 'button', onclick: actions.fullscreen }, fullscreen.active ? 'Leave full screen' : 'Full screen (hide the browser bars)'),
         newGamePlus &&
           h(

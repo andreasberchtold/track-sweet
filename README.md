@@ -275,6 +275,12 @@ does not slow down the others. Results are saved in `games.json` on Drive
 (collection `plays`), so a game started on the phone can be finished on
 the PC.
 
+The games follow the device's light or dark mode. Light mode in the menu
+has one switch per game (setting `light-<game id>`) that keeps that game
+light even when the device is dark; the start screen keeps following the
+device. Arena (always dark by default) gets light panels and chips over
+its scene, and has the same switch in its own settings.
+
 **Daily Word.** One five-letter word per day, the same on every device,
 changing at midnight local time. Six guesses; green is the right letter in
 the right place, yellow is in the word but elsewhere, grey is not in the

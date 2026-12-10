@@ -64,6 +64,7 @@ function mountApp({ root, store, shell }) {
     if (location.hash.length <= 1 && store.changes !== seen) show();
   });
   window.addEventListener('games:redraw', () => show()); // after a setting changed
+  window.addEventListener('games:theme', () => applyTheme(store)); // a game changed its light mode
   // Left open overnight: show the new day's puzzle when the app comes back.
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && todayISO() !== shownDay) show();
@@ -81,6 +82,7 @@ function mountApp({ root, store, shell }) {
     const game = GAMES.find((g) => g.id === id);
     document.body.dataset.game = game ? game.id : '';
     document.body.classList.toggle('gm-fullscreen', Boolean(game?.fullscreen));
+    applyTheme(store);
     if (!game) {
       mount(root, hub());
       return;
@@ -148,6 +150,23 @@ function mountApp({ root, store, shell }) {
   }
 }
 
+/**
+ * Light mode, one switch per game (setting "light-<id>"): that game stays light
+ * even when the device is in dark mode. The start screen follows the device.
+ */
+const lightKey = (id) => `light-${id}`;
+function applyTheme(store) {
+  const id = document.body.dataset.game;
+  const light = Boolean(id) && store.setting(lightKey(id), false) === true;
+  if (light) document.documentElement.dataset.theme = 'light';
+  else delete document.documentElement.dataset.theme;
+  // The browser's bar too.
+  for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+    meta.dataset.original ??= meta.content;
+    meta.content = light ? '#f2f0fa' : meta.dataset.original;
+  }
+}
+
 function settings({ store, shell, close }) {
   const layout = store.setting('keyboard', 'qwertz');
   const contrast = store.setting('contrast', false);
@@ -184,5 +203,33 @@ function settings({ store, shell, close }) {
     h('h3', null, 'Sudoku'),
     h('div', { class: 'pa-seg', role: 'group', 'aria-label': 'Number help' }, pick('sudokuHelp', true, help, 'Number help on'), pick('sudokuHelp', false, help, 'Off')),
     h('p', { class: 'pa-muted' }, 'Shows how many of each number are left on the number pad, and lights up the same number on the board when you choose a square.'),
+    h('h3', null, 'Light mode'),
+    h('p', { class: 'pa-muted' }, 'Keeps a game light even when your device is in dark mode.'),
+    h(
+      'div',
+      { class: 'gm-switches' },
+      GAMES.map((game) => {
+        const on = store.setting(lightKey(game.id), false) === true;
+        const button = h(
+          'button',
+          {
+            class: 'gm-switch',
+            type: 'button',
+            role: 'switch',
+            'aria-checked': String(on),
+            onclick: () => {
+              const next = button.getAttribute('aria-checked') !== 'true';
+              button.setAttribute('aria-checked', String(next));
+              store.setSetting(lightKey(game.id), next);
+              applyTheme(store); // right away, while the menu is still open
+              shell.toast('Saved', { key: 'settings' });
+            },
+          },
+          h('span', { class: 'gm-switch__label' }, game.name),
+          h('span', { class: 'gm-switch__track', 'aria-hidden': 'true' }, h('span', { class: 'gm-switch__knob' })),
+        );
+        return button;
+      }),
+    ),
   );
 }

@@ -344,6 +344,31 @@ def main():
             page.get_by_role("link", name="‹ All games").click()
             expect(page.get_by_role("link", name="Sudoku")).to_contain_text("1 solved")
             context.close()
+
+            # 14. Light mode per game: on a device in dark mode, only the games switched on are light.
+            context = browser.new_context(viewport={"width": 412, "height": 915}, color_scheme="dark")
+            context.route("**/site.config.js", lambda r: r.fulfill(content_type="text/javascript", body=demo_config))
+            page = context.new_page()
+            page.clock.set_fixed_time(datetime.fromisoformat(f"{DAY}T10:00:00"))
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.goto(BASE)
+            bg = lambda: page.evaluate("getComputedStyle(document.body).backgroundColor")
+            dark = bg()
+            page.get_by_role("button", name="Menu").click()
+            switch = page.get_by_role("switch", name="Sudoku")
+            expect(switch).to_have_attribute("aria-checked", "false")
+            switch.click()
+            expect(switch).to_have_attribute("aria-checked", "true")
+            page.keyboard.press("Escape")
+            assert bg() == dark, "the start screen follows the device"
+            page.get_by_role("link", name="Sudoku").click()
+            expect(page.locator("html")).to_have_attribute("data-theme", "light")
+            assert bg() == "rgb(242, 240, 250)", bg()
+            page.get_by_role("link", name="‹ All games").click()
+            page.get_by_role("link", name="Daily Word").click()
+            expect(page.locator(".dw-board")).to_be_visible()
+            assert bg() == dark, "Daily Word was left dark"
+            context.close()
             browser.close()
         assert not errors, errors
         print("Games e2e: all checks passed")

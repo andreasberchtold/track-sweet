@@ -138,6 +138,13 @@ def main():
             expect(page.locator(".ar-minimap")).to_be_hidden()
             settings.get_by_role("switch", name="Map in the corner").click()
             expect(page.locator(".ar-minimap")).to_be_visible()
+            # Light mode: light panels (the same switch as in the Games menu).
+            settings.get_by_role("switch", name="Light mode").click()
+            expect(page.locator("html")).to_have_attribute("data-theme", "light")
+            panel_bg = page.evaluate("getComputedStyle(document.querySelector('.ar-settings')).backgroundColor")
+            assert panel_bg.startswith("rgba(250, 248, 255"), panel_bg
+            settings.get_by_role("switch", name="Light mode").click()
+            expect(page.locator("html")).not_to_have_attribute("data-theme", "light")
             # The hero is changed again from the settings.
             settings.get_by_role("button", name="Change your hero").click()
             creator = page.get_by_role("dialog", name="Your hero")

@@ -1520,7 +1520,7 @@ export function mount({ root, store, leave }) {
     panel = 'settings';
     renderSettings(overlay, {
       message,
-      settings: { sound: settings.sound, map: settings.map },
+      settings: { sound: settings.sound, map: settings.map, light: store.setting('light-arena', false) === true },
       fullscreen: { supported: Boolean(document.fullscreenEnabled), active: Boolean(document.fullscreenElement) },
       newGamePlus: save.bosses.volcano && save.cycle < MAX_CYCLE ? { round: save.cycle + 1 } : null,
       actions: {
@@ -1535,6 +1535,11 @@ export function mount({ root, store, leave }) {
         setMap(on) {
           store.setSetting('arenaMap', on);
           mapCanvas.hidden = !on;
+          openSettings();
+        },
+        setLight(on) {
+          store.setSetting('light-arena', on); // the same switch as in the Games menu
+          window.dispatchEvent(new Event('games:theme'));
           openSettings();
         },
         async fullscreen() {

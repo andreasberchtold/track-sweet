@@ -28,8 +28,13 @@
   color-scheme: light dark;
 }
 
+/* An app can keep a screen light whatever the device uses: <html data-theme="light">. */
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:where(:not([data-theme='light'])) {
     --bg: #15121c;
     --surface: #201b2b;
     --surface-2: #2a2438;
