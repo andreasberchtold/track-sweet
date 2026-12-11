@@ -324,8 +324,19 @@ export function mount({ root, store, leave }) {
 
   let run = null; // { key, time, done } while in the dungeon
 
+  // Open once Thornback has fallen, and for good: New Game+ (which starts the
+  // bosses again) keeps it open, with every world's creatures.
+  const dungeonOpen = () => Boolean(save.bosses.forest) || save.cycle > 0;
+
   function todaysDungeon() {
-    return dungeonOfDay(dayKey(), unlockedWorlds(save.bosses).map((w) => w.id ?? w));
+    return dungeonOfDay(dayKey(), save.cycle > 0 ? WORLDS.map((w) => w.id) : unlockedWorlds(save.bosses));
+  }
+
+  /** The line on the portal's sign: today's twist and today's best time. */
+  function dungeonLine() {
+    const today = todaysDungeon();
+    const best = save.dungeon?.day === today.key && save.dungeon.today ? `, best ${clock(save.dungeon.today)}` : '';
+    return `Today: ${twistInfo(today.twist).name}${best}`;
   }
 
   /** A camp in every fight room: more and stronger further in; the twist can double them. */
@@ -430,10 +441,8 @@ export function mount({ root, store, leave }) {
         add({ x: g.x, z: g.z, facing: Math.atan2(g.x, g.z), to: w.id, colour: w.color, title: w.name, line: gateLine(w.id), open: isUnlocked(w.id, save.bosses) });
       }
       // The daily dungeon, once the forest's boss is beaten.
-      const today = todaysDungeon();
-      const opened = Boolean(save.bosses.forest);
-      const best = save.dungeon?.day === today.key && save.dungeon.today ? `, best ${clock(save.dungeon.today)}` : '';
-      add({ x: DUNGEON_GATE.x, z: DUNGEON_GATE.z, facing: 0, to: DUNGEON_ID, colour: '#ffb35a', title: 'Daily dungeon', line: opened ? `Today: ${twistInfo(today.twist).name}${best}` : 'Defeat Thornback to open', open: opened });
+      const opened = dungeonOpen();
+      add({ x: DUNGEON_GATE.x, z: DUNGEON_GATE.z, facing: 0, to: DUNGEON_ID, colour: '#ffb35a', title: 'Daily dungeon', line: opened ? dungeonLine() : 'Defeat Thornback to open', open: opened });
     } else {
       const home = worldInfo('forest');
       add({ x: HOME_GATE.x, z: HOME_GATE.z, facing: Math.atan2(HOME_GATE.x, HOME_GATE.z), to: 'forest', colour: home.color, title: home.name, line: 'Home: the merchant and all gates', open: true });
@@ -818,6 +827,7 @@ export function mount({ root, store, leave }) {
 
   function bossDefeated(e) {
     const first = !save.bosses[world.id];
+    const dungeonWasOpen = dungeonOpen();
     save.bosses[world.id] = (save.bosses[world.id] ?? 0) + 1;
     const drop = rollBossDrop(world.id, save.bossMisses[world.id] ?? 0, Math.random, save.cycle);
     save.bossMisses[world.id] = drop.misses;
@@ -827,8 +837,11 @@ export function mount({ root, store, leave }) {
     const next = nextWorld(world.id);
     if (first && next) {
       for (const g of world.gates) if (g.to === next.id) g.setOpen(true, gateLine(next.id));
+      // Thornback opens the daily dungeon too, right away (its portal is in this clearing).
+      const dungeonNow = !dungeonWasOpen && dungeonOpen();
+      if (dungeonNow) for (const g of world.gates) if (g.to === DUNGEON_ID) g.setOpen(true, dungeonLine());
       showBanner(`${e.name} defeated!`);
-      setTimeout(() => showNotice(h('span', null, `The gate to the ${next.name} is open.`)), 1800);
+      setTimeout(() => showNotice(h('span', null, dungeonNow ? `The gate to the ${next.name} is open, and so is the portal to the daily dungeon, south of the clearing.` : `The gate to the ${next.name} is open.`)), 1800);
     } else {
       showBanner(`${e.name} defeated!`);
       if (first && !next && save.cycle < MAX_CYCLE) setTimeout(() => offerNewGamePlus(), 2600);

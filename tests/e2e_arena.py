@@ -356,6 +356,9 @@ def main():
             expect(page.locator(".ar-banner")).to_contain_text("Thornback defeated!")
             wait_until(page, f"{GAME}.loot.length >= 1", 3000)
             shot(page, "4-boss-loot")
+            # Thornback opens the daily dungeon's portal at once (no need to leave the forest first).
+            assert page.evaluate(f"{GAME}.dungeonGate.open"), "the dungeon portal stayed closed after Thornback"
+            expect(page.locator(".ar-notice")).to_contain_text("daily dungeon", timeout=10000)
 
             assert not page.evaluate(f"{GAME}.fight.active"), "the ring stayed sealed"
 
@@ -467,6 +470,7 @@ def main():
             state = page.evaluate(f"[{GAME}.save.cycle, Object.keys({GAME}.save.bosses).length, Object.keys({GAME}.save.chests).length, {GAME}.save.level, {GAME}.save.gold]")
             assert state == [1, 0, 0, 60, 1000], state
             assert page.evaluate(f"Math.min(...{GAME}.enemies.map((e) => e.level))") >= 46
+            assert page.evaluate(f"{GAME}.dungeonGate.open"), "New Game+ closed the daily dungeon"
             expect(page.locator(".ar-bossbar")).to_be_hidden()
             page.wait_for_timeout(500)
             shot(page, "7-ngplus")

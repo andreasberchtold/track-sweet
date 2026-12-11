@@ -410,8 +410,9 @@ luck, range, splash, less damage taken, thorns and a second wind that
 heals you once at low health. The merchant lets you choose them all again
 for gold (25 × your level).
 
-Daily dungeon: once the forest's boss is beaten, a portal at the south of
-the forest clearing leads to the dungeon of the day: the same for
+Daily dungeon: the moment the forest's boss is beaten, a portal at the
+south of the forest clearing opens (and stays open in New Game+, with the
+creatures of every world). It leads to the dungeon of the day: the same for
 everyone on a day, new the next (`dungeon.js`). It is a short run of about
 five minutes through walled rooms and corridors with the creatures of one
 of the worlds you have opened, a hidden treasure room (its chest opens
