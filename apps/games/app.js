@@ -28,6 +28,14 @@ const GAMES = [
     load: () => import('./sudoku/game.js'),
   },
   {
+    id: 'town',
+    name: 'Pocket Town',
+    blurb: 'Build a little town in 3D. Builds take real time, so drop in a few times a day.',
+    load: () => import('./town/game.js'),
+    info: () => import('./town/summary.js'),
+    fullscreen: true,
+  },
+  {
     id: 'arena',
     name: 'Arena',
     blurb: 'Run through the woods while your mage fights on its own. Level up and last as long as you can.',

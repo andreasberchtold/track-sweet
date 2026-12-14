@@ -32,6 +32,7 @@ apps/
   games/               Games: a start screen for small games
     daily-word/          a five-letter word to guess every day
     sudoku/              the classic number puzzle, four difficulties
+    town/                Pocket Town, a 3D city builder in real time
     arena/               3D action RPG: five worlds, gear, bosses
       worlds/              one file per world, loaded when you go there
     lib/three/           three.js (3D engine, MIT licence), copied in
@@ -321,6 +322,53 @@ time, and the times of the last ten games. The rules, the puzzle maker
 (`grade()` solves like a person to judge the difficulty) and the
 statistics are in `sudoku/logic.js`, tested in Node.
 
+**Pocket Town** (3D city builder). Full screen. A small modern town that
+grows in real time: a build takes from five minutes to eight hours, and
+the town keeps working while the game is closed, so it is made for
+dropping in a few times a day.
+
+- Roads: lay them by dragging (10 coins a tile, a little more where a tree
+  is cleared); a building only works when it touches a road that reaches
+  the town hall (a red mark shows those that do not). Tap a road tile in
+  "Remove" mode to take it away.
+- Buildings, each with three levels: homes (house, townhouses,
+  apartments, residential tower) bring residents; workplaces give jobs
+  (workshop: materials, factory: goods, corner shop and supermarket sell
+  goods for coins, office: coins); power (wind turbine, power plant) and
+  water (water tower, waterworks); services (park, school, clinic, police
+  and fire station, each covering a number of residents); decorations
+  (ready at once). Non-square buildings can be turned when placing; every
+  building faces the road next to it.
+- Resources: coins, materials and goods are kept; power and water are
+  capacity. Residents pay taxes, work in the workplaces (six in ten work;
+  fewer workers, less output) and move in while happiness is above 55 %
+  and there are homes. Happiness comes from services, jobs, power and
+  water (the Town screen shows each part); an unhappy town loses residents
+  slowly, but nothing breaks.
+- Builders: two at the start, one more with each town hall level (the
+  town hall needs 50 and 200 residents to grow). Speed-ups finish a build
+  at once; goals give them.
+- Titles with the population (hamlet, village 25, town 80, city 250,
+  metropolis 600) unlock buildings.
+- Goals: the first ones, one at a time, teach the game; then three at a
+  time (build, upgrade, grow, be happy, deliver goods or materials, buy
+  land), each with coins and materials, every third with a speed-up.
+- Land: the map is 36 × 36 tiles in plots of 6 × 6 with a lake, a river
+  and woods; you start with the four plots in the middle and buy the ones
+  next to yours, each dearer than the last.
+- Time of day follows the real clock: dawn, daylight, dusk and night with
+  lit windows and street lamps. Cars drive on the roads, factories smoke,
+  turbines turn.
+- Coming back after a while: "Welcome back" says what was made and what
+  was finished. Drag to look around, pinch or scroll to zoom, two fingers
+  (or the right mouse button, Q and E) to turn.
+
+Saved as one entry (collection `plays`, id `town-save`), so phone and PC
+share the town. The rules (catalogue, economy, goals, land, simulating the
+time away) are in `town/rules.js`, tested in Node; the 3D view is
+`town/scene.js` and the buildings `town/models.js`, made from simple
+shapes with vertex colours so the whole town draws in a few meshes.
+
 **Arena** (3D action RPG). Full screen, with its own "‹ Games" button.
 A new game starts with choosing your hero: male or female, skin, hair and
 hair colour, eyes, beard, human or elf ears, glasses (changed later under
@@ -596,12 +644,13 @@ reloads the app with fresh files. A copy served straight from the folder
 ## Testing
 
 ```
-npm test                          core, Drive backend, sign-in, versions, TMDB, SIMKL import, habits, jobs, jobs import helper, Daily Word, Sudoku, Arena (Node only)
+npm test                          core, Drive backend, sign-in, versions, TMDB, SIMKL import, habits, jobs, jobs import helper, Daily Word, Sudoku, Pocket Town, Arena (Node only)
 python3 tests/e2e_movies.py       movie tracker in Chrome, demo mode
 python3 tests/e2e_habits.py       habit tracker in Chrome, demo mode
 python3 tests/e2e_jobs.py         jobs app in Chrome, demo mode
 python3 tests/e2e_games.py        games / Daily Word and Sudoku in Chrome, demo mode, fixed date
 python3 tests/e2e_arena.py        Arena (3D) in Chrome, demo mode
+python3 tests/e2e_town.py         Pocket Town (3D) in Chrome, demo mode
 python3 tests/e2e_drive_flow.py   sign-in and Drive flow in Chrome
 ```
 
