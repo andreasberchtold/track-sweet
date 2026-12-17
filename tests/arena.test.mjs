@@ -27,9 +27,9 @@ import {
   xpReward,
   xpToNext,
 } from '../apps/games/arena/logic.js';
-import { MAX_UPGRADE, isMelee, rollDrop, upgradeCost, weaponEffect } from '../apps/games/arena/weapons.js';
+import { MAX_UPGRADE, SKILLS, WEAPONS, WEAPON_ORDER, combineRunes, isMelee, masteryLevel, parseRune, rollDrop, rollRune, rollSignature, rollTierDrop, runeName, shardCost, signatureOf, skillRank, tierOf, tierPower, upgradeCap, upgradeCost, weaponEffect } from '../apps/games/arena/weapons.js';
 import { ITEMS, MAX_CYCLE, RARITY_ORDER, SLOTS, bossLegendary, chestLoot, compareItem, gearBonus, inCycle, item, price, rollBossDrop, rollEnemyDrop, sellValue, shopStock } from '../apps/games/arena/gear.js';
-import { damagePerSecond, heroStats, upgradePreview } from '../apps/games/arena/stats.js';
+import { groupDps, heroStats, short, singleDps, upgradePreview, weaponSummary } from '../apps/games/arena/stats.js';
 import { WORLDS, campAvoid, forestGates, isUnlocked, layoutFor, nextWorld, unlockedWorlds, worldZones } from '../apps/games/arena/worlds/index.js';
 import { ARENA_RADIUS, edgeOf, reachable, worldLayout } from '../apps/games/arena/layout.js';
 import { MAP_CELLS, explore, isExplored, readExplored, writeExplored } from '../apps/games/arena/minimap.js';
@@ -108,7 +108,7 @@ test('staffs: up to +10, specials improve on some steps', () => {
   assert.deepEqual([0, 2, 3, 6, 9, 10].map((u) => weaponEffect('storm', u).chains), [2, 2, 3, 4, 5, 5]);
   assert.ok(weaponEffect('ember', 10).splash.radius > weaponEffect('ember', 0).splash.radius);
   assert.ok(Math.abs(weaponEffect('spark', 10).damage - 2.5) < 1e-9);
-  assert.deepEqual([0, 1, 9, 10].map(upgradeCost), [20, 86, 2518, null]);
+  assert.deepEqual([0, 1, 9, 10].map((u) => upgradeCost(u)), [20, 86, 2518, null]);
   assert.equal(rollDrop('boar', { spark: 0 }, {}, () => 0.05).weapon, 'twin');
 });
 
@@ -170,7 +170,8 @@ test('hero stats: gear and upgrades in concrete numbers', () => {
   assert.ok(hit.next > hit.now);
   assert.ok(upgradePreview(save, 'storm').find((r) => r.label === 'Lightning jumps').special); // +2 to +3
   assert.equal(upgradePreview({ ...save, weapons: { spark: 10 } }, 'spark'), null);
-  assert.ok(damagePerSecond(heroStats(save, { equipped: 'twin' })) > damagePerSecond(plain) * 0.9);
+  assert.ok(groupDps(heroStats(save, { equipped: 'twin' })) > groupDps(plain) * 1.5); // the twin staff is for groups
+  assert.ok(singleDps(plain) > singleDps(heroStats(save, { equipped: 'twin' })));
 });
 
 test('saves: version 1 is carried over; odd values are cleaned up', () => {
@@ -225,18 +226,18 @@ test('steering and helpers', () => {
 test('melee weapons: close range, several enemies per swing, they block damage', () => {
   assert.ok(isMelee('sword') && isMelee('axe') && isMelee('hammer') && !isMelee('spark'));
   const sword = weaponEffect('sword', 0);
-  assert.ok(sword.range < 3 && sword.block > 0 && sword.targets === 2 && sword.arc > 90);
-  assert.deepEqual([0, 3, 4, 8, 10].map((u) => weaponEffect('sword', u).targets), [2, 2, 3, 4, 4]);
+  assert.ok(sword.range < 3 && sword.block > 0 && sword.targets === 1 && sword.arc >= 90);
+  assert.deepEqual([0, 5, 9, 10].map((u) => weaponEffect('sword', u).targets), [1, 1, 1, 2]);
   assert.ok(weaponEffect('axe', 0).arc > 180);
   assert.ok(weaponEffect('hammer', 0).knockback > 0 && weaponEffect('hammer', 0).splash);
-  const save = { level: 10, gear: {}, weapons: { spark: 0, sword: 3, hammer: 0 }, equipped: 'sword' };
+  const save = { level: 10, gear: {}, weapons: { spark: 0, sword: 9, hammer: 0 }, equipped: 'sword' };
   const melee = heroStats(save);
   const staff = heroStats(save, { equipped: 'spark' });
   assert.ok(melee.melee && melee.hit > staff.hit && melee.block > 0 && staff.block === 0);
   const rows = upgradePreview(save, 'sword');
   const targets = rows.find((r) => r.label === 'Enemies hit per swing');
-  assert.deepEqual([targets.now, targets.next, targets.special], [2, 3, true]);
-  assert.deepEqual(rows.find((r) => r.label === 'Damage blocked'), { label: 'Damage blocked', now: '18 %', next: '19 %' });
+  assert.deepEqual([targets.now, targets.next, targets.special], [1, 2, true]);
+  assert.deepEqual(rows.find((r) => r.label === 'Damage blocked'), { label: 'Damage blocked', now: '29 %', next: '30 %', special: false });
   assert.ok(upgradePreview(save, 'hammer').some((r) => r.label === 'Shockwave radius'));
   assert.equal(rollDrop('boar', { spark: 0, twin: 0 }, {}, () => 0.05).weapon, 'axe');
   assert.equal(rollDrop('golem', { spark: 0, ember: 0, storm: 0 }, {}, () => 0.05).weapon, 'hammer');
@@ -452,4 +453,133 @@ test('daily dungeon: best times of the day and of all time', async () => {
   assert.deepEqual(s.dungeon, { ...r, chest: '2026-12-10' });
   assert.deepEqual(normalizeSave({ ...newSave(), dungeon: { day: 'x', today: -4, best: 'a', clears: 2 } }).dungeon, { day: null, today: null, best: null, clears: 2, chest: null });
   assert.equal(normalizeSave(newSave()).dungeon, null);
+});
+
+test('weapons: every one has a role, a home and a model; roles differ in what they are best at', () => {
+  assert.equal(WEAPON_ORDER.length, 16);
+  for (const id of WEAPON_ORDER) {
+    const w = WEAPONS[id];
+    assert.ok(w.name && w.role && w.source && w.model && WORLDS.some((x) => x.id === w.world), id);
+    assert.equal(SKILLS[id].length, 2, id);
+  }
+  // A new weapon in every world after the forest, a signature weapon from every boss.
+  for (const world of WORLDS.slice(1)) assert.ok(WEAPON_ORDER.some((id) => WEAPONS[id].world === world.id && !WEAPONS[id].signature), world.id);
+  for (const world of WORLDS) assert.ok(signatureOf(world.id), world.id);
+  const at = (id) => weaponSummary({ level: 40, gear: {}, weapons: { [id]: 10 }, tiers: { [id]: 1 }, equipped: id }, id);
+  const all = Object.fromEntries(WEAPON_ORDER.map((id) => [id, at(id)]));
+  const forest = ['spark', 'twin', 'ember', 'storm', 'sword', 'axe', 'hammer'];
+  const bestOf = (list, key) => list.reduce((a, b) => (all[b][key] > all[a][key] ? b : a));
+  assert.equal(bestOf(forest, 'single'), 'sword'); // duels
+  assert.equal(bestOf(forest, 'group'), 'axe'); // crowds
+  assert.equal(bestOf(['spark', 'twin', 'ember', 'storm'], 'group'), 'twin');
+  // The hammer is a middle way now: neither the best for one enemy nor for groups, and not the best guard.
+  assert.notEqual(bestOf(WEAPON_ORDER, 'single'), 'hammer');
+  assert.notEqual(bestOf(WEAPON_ORDER, 'group'), 'hammer');
+  assert.ok(weaponEffect('hammer', 10).block < weaponEffect('sword', 10).block);
+  // Every weapon is within reach of the others: nothing is more than 3x another of its kind.
+  for (const kind of ['staff', 'melee']) {
+    const list = WEAPON_ORDER.filter((id) => WEAPONS[id].type === kind);
+    const mix = (id) => all[id].single + all[id].group;
+    assert.ok(Math.max(...list.map(mix)) / Math.min(...list.map(mix)) < 3, kind);
+  }
+  assert.match(all.daggers.safety, /dodges/);
+  assert.equal(short(950), '950');
+  assert.equal(short(12400), '12.4k');
+  assert.equal(short(3_100_000), '3.1M');
+});
+
+test('weapons: tiers, a higher limit, star shards and mastery', () => {
+  assert.deepEqual(['forest', 'desert', 'volcano'].map((w) => tierOf(w)), [1, 2, 5]);
+  assert.equal(tierOf('forest', 3), 16);
+  assert.ok(Math.abs(tierPower(2) - 1.08) < 1e-9);
+  assert.deepEqual([1, 3, 4, 16, 20].map((t) => upgradeCap(t)), [10, 10, 11, 15, 16]);
+  assert.equal(upgradeCost(10, 1), null);
+  assert.equal(upgradeCost(10, 4), Math.round(20 * 11 ** 2.1 * 2.5));
+  assert.ok(upgradeCost(0, 16) > upgradeCost(0, 1));
+  assert.deepEqual([0, 9, 10, 11, 14].map((u) => shardCost(u)), [0, 0, 1, 2, 5]);
+  assert.ok(weaponEffect('spark', 0, { tier: 6 }).damage > weaponEffect('spark', 0).damage * 1.4);
+  assert.equal(weaponEffect('spark', 13, { tier: 16 }).damage, weaponEffect('spark', 13, { tier: 16 }).damage); // past +10 at a high tier
+  assert.ok(weaponEffect('spark', 13, { tier: 16 }).damage > weaponEffect('spark', 10, { tier: 16 }).damage);
+  assert.deepEqual(masteryLevel(0), { level: 0, into: 0, next: 50 });
+  assert.equal(masteryLevel(300).level, 3);
+  assert.equal(masteryLevel(1e6).level, 10);
+  assert.equal(masteryLevel(1e6).next, null);
+  assert.deepEqual([0, 2, 3, 5, 6, 9, 10].map((m) => skillRank(m)), [0, 0, 1, 1, 2, 2, 3]);
+  // Mastery adds 2 % per level; the skill only counts once unlocked.
+  assert.ok(Math.abs(weaponEffect('twin', 0, { mastery: 5 }).damage / weaponEffect('twin', 0).damage - 1.1) < 1e-9);
+  assert.equal(weaponEffect('twin', 0, { mastery: 2, skill: 'volley' }).targets, 2);
+  assert.equal(weaponEffect('twin', 0, { mastery: 3, skill: 'volley' }).targets, 3);
+  assert.equal(weaponEffect('twin', 0, { mastery: 10, skill: 'volley' }).targets, 5);
+  assert.equal(weaponEffect('axe', 0, { mastery: 3, skill: 'whirlwind' }).arc, 360);
+  assert.ok(weaponEffect('frost', 0, { mastery: 6, skill: 'shatter' }).shatter > 0);
+  assert.ok(weaponEffect('hammer', 0, { mastery: 3, skill: 'stunning' }).stun > 0);
+  assert.equal(weaponEffect('hammer', 0, { mastery: 3, skill: 'nonsense' }).stun, 0);
+});
+
+test('weapons: runes go into a socket and three make a better one', () => {
+  assert.deepEqual(parseRune('fire2'), { type: 'fire', grade: 2 });
+  assert.equal(parseRune('fire4'), null);
+  assert.equal(parseRune('laser1'), null);
+  assert.equal(runeName('keen3'), 'Keen rune III');
+  assert.ok(weaponEffect('spark', 0, { rune: 'fire1' }).dot.share > 0);
+  assert.equal(weaponEffect('spark', 0, { rune: 'fire1' }).dot.kind, 'burn');
+  assert.equal(weaponEffect('daggers', 0, { rune: 'fire1' }).dot.kind, 'poison'); // adds to the weapon's own
+  assert.ok(weaponEffect('spark', 0, { rune: 'might3' }).damage > weaponEffect('spark', 0, { rune: 'might1' }).damage);
+  assert.ok(weaponEffect('sword', 0, { rune: 'guard3' }).block > weaponEffect('sword', 0).block);
+  assert.deepEqual(combineRunes({ fire1: 4, keen1: 1 }, 'fire1'), { fire1: 1, keen1: 1, fire2: 1 });
+  assert.deepEqual(combineRunes({ fire1: 3 }, 'fire1'), { fire2: 1 });
+  assert.equal(combineRunes({ fire1: 2 }, 'fire1'), null);
+  assert.equal(combineRunes({ fire3: 3 }, 'fire3'), null);
+  assert.match(rollRune(0, () => 0.99), /^[a-z]+1$/);
+  assert.match(rollRune(5, () => 0.1), /^[a-z]+2$/);
+});
+
+test('weapons: new finds per world, stronger copies and signature weapons', () => {
+  assert.equal(rollDrop('mummy', { spark: 0 }, {}, () => 0.05).weapon, 'spear');
+  assert.equal(rollDrop('lavagolem', { spark: 0 }, {}, () => 0.05).weapon, 'flail');
+  // Stronger copies: only weapons below the world's tier, never signatures; a miss counts.
+  const tiers = { spark: 1, hammer: 1, sword: 3, briar: 1 };
+  assert.deepEqual(rollTierDrop(3, tiers, ['hammer', null], 0, {}, () => 0.5), { weapon: null, tier: 3, misses: 1 });
+  const rolls = [0.001, 0.5];
+  const hit = rollTierDrop(3, tiers, ['hammer', null], 0, {}, () => rolls.shift());
+  assert.deepEqual(hit, { weapon: 'hammer', tier: 3, misses: 0 }); // the weapon in hand is likeliest
+  assert.equal(rollTierDrop(1, tiers, [], 0, {}, () => 0).weapon, null);
+  assert.equal(rollTierDrop(3, tiers, [], 0, { elite: true }, () => 0.1).weapon !== null, true); // elites: much likelier
+  assert.equal(rollTierDrop(3, tiers, [], 400, {}, () => 0.9).weapon !== null, true); // nobody waits forever
+  // A boss's own weapon: a quarter of the time, then likelier; nothing when you have it at this tier.
+  assert.deepEqual(rollSignature('forest', 1, {}, 0, () => 0.2), { weapon: 'briar', misses: 0 });
+  assert.deepEqual(rollSignature('forest', 1, {}, 0, () => 0.3), { weapon: null, misses: 1 });
+  assert.equal(rollSignature('forest', 1, {}, 5, () => 0.99).weapon, 'briar');
+  assert.deepEqual(rollSignature('forest', 1, { briar: 1 }, 2, () => 0), { weapon: null, misses: 2 });
+  assert.equal(rollSignature('forest', 6, { briar: 1 }, 0, () => 0).weapon, 'briar'); // a stronger one in New Game+
+});
+
+test('saves: weapons from before version 5 get a tier, mastery and a second weapon', () => {
+  const old = normalizeSave({ version: 4, level: 140, cycle: 3, weapons: { spark: 3, hammer: 10, ember: 5 }, equipped: 'hammer' });
+  assert.deepEqual(old.tiers, { spark: 16, hammer: 16, ember: 16 });
+  assert.deepEqual(old.mastery, { spark: 90, hammer: 300, ember: 150 }); // the hammer can pick its skill right away
+  assert.equal(old.second, 'ember'); // the best staff, to switch to
+  assert.equal(old.shards, 0);
+  const now = normalizeSave({
+    version: 5,
+    level: 20,
+    weapons: { spark: 12, axe: 2 },
+    tiers: { spark: 4, axe: 99 },
+    mastery: { spark: 400 },
+    skills: { spark: 'pierce', axe: 'nope' },
+    sockets: { spark: 'fire2', axe: 'gold9' },
+    runes: { keen1: 2, bad: 1, fire3: -1 },
+    shards: 7,
+    equipped: 'axe',
+    second: 'axe',
+    misses: { tier: 3, 'sig:forest': 2, laser: 1 },
+  });
+  assert.deepEqual(now.weapons, { spark: 11, axe: 2 }); // tier 4 goes to +11
+  assert.equal(now.tiers.axe, 50);
+  assert.deepEqual(now.skills, { spark: 'pierce' });
+  assert.deepEqual(now.sockets, { spark: 'fire2' });
+  assert.deepEqual(now.runes, { keen1: 2 });
+  assert.equal(now.shards, 7);
+  assert.equal(now.second, null); // not the weapon in hand
+  assert.deepEqual(now.misses, { tier: 3, 'sig:forest': 2 });
 });

@@ -9,9 +9,9 @@
 
 import { h, mount } from '../../../core/dom.js';
 import { formatTime, xpToNext } from './logic.js';
-import { damagePerSecond, heroStats, upgradePreview, weaponNumbers } from './stats.js';
+import { groupDps, heroStats, short, singleDps, upgradePreview, weaponNumbers, weaponState, weaponSummary } from './stats.js';
 import { RARITIES, RARITY_ORDER, SLOTS, SLOT_NAMES, STATS, compareItem, describeStats, item as getItem } from './gear.js';
-import { MAX_UPGRADE, WEAPONS, WEAPON_ORDER, describeWeapon, isMelee, upgradeCost } from './weapons.js';
+import { MAX_GRADE, MAX_MASTERY, RUNES, SKILLS, SKILL_AT, WEAPONS, WEAPON_ORDER, masteryLevel, parseRune, runeName, runeText, shardCost, skillRank, upgradeCap, upgradeCost } from './weapons.js';
 import { WORLDS, worldInfo } from './worlds/index.js';
 import { lookColour, slotIcon } from './icons.js';
 import { panelHead, tabs } from './ui.js';
@@ -19,12 +19,14 @@ import { heroFigure, keepScroll, looksChooser, splitLooks } from './looks.js';
 import { MAX_RANK, PERKS, PERK_EVERY, perkText, perksPending } from './perks.js';
 
 const NAMES = { ...SLOT_NAMES, staff: 'Weapon' };
+const fmt = (v) => (typeof v === 'number' ? short(v) : String(v)); // big numbers short: 12.4k, 3.1M
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 let lastTab = 'gear'; // remembered while the page is open
 
 /**
- * ctx: { save, slot (to open), highlight (item id to point at), actions:
+ * ctx: { save, slot (to open), highlight (item or weapon id to point at), actions:
  * { close, equip(slot, id|null), equipStaff(id), upgrade(weapon) -> bool,
+ * setSecond(id), setSkill(id, skill), socket(id, rune|null), combine(rune) -> bool,
  * setLook(slot, id|null|'none'), look() -> the look shown, choosePerk() } }. Returns a
  * clean-up function (frees the 3D figure).
  */
@@ -32,7 +34,7 @@ export function renderHeroSheet(container, ctx) {
   const { save, actions } = ctx;
   let tab = ctx.slot || ctx.highlight ? 'gear' : lastTab;
   let slot = ctx.slot ?? 'staff';
-  let weaponShown = save.equipped;
+  let weaponShown = WEAPONS[ctx.highlight] ? ctx.highlight : save.equipped;
   const highlight = ctx.highlight;
   const figure = heroFigure(save, actions.look);
 
@@ -105,9 +107,9 @@ export function renderHeroSheet(container, ctx) {
       const w = WEAPONS[save.equipped];
       const u = save.weapons[save.equipped];
       colour = w.color;
-      icon = isMelee(save.equipped) ? save.equipped : 'staff';
+      icon = w.model;
       label = `${w.name}${u ? ` +${u}` : ''}`;
-      rarity = u >= MAX_UPGRADE ? 'legendary' : null;
+      rarity = w.signature ? 'legendary' : u >= upgradeCap(save.tiers[save.equipped]) ? 'epic' : null;
     } else {
       const item = getItem(save.gear[s]);
       if (item) {
@@ -141,19 +143,29 @@ export function renderHeroSheet(container, ctx) {
   function weaponDetail(animate) {
     const owned = WEAPON_ORDER.filter((id) => save.weapons[id] !== undefined);
     const missing = WEAPON_ORDER.filter((id) => save.weapons[id] === undefined);
+    const sums = new Map(owned.map((id) => [id, weaponSummary(save, id)]));
+    const best = (key) => Math.max(...[...sums.values()].map((x) => x[key]));
+    const bestSingle = best('single');
+    const bestGroup = best('group');
     return h(
       'div',
       { class: 'ar-hero__detail' },
       upgradeCard(weaponShown, animate),
+      masteryCard(weaponShown),
+      runeCard(weaponShown),
+      h('h3', { class: 'ar-panel__sub' }, 'Your weapons'),
+      h('p', { class: 'ar-panel__note' }, 'Damage per second against one enemy (bosses, elites) and against a group of five. A star marks the best you have.'),
       h(
         'ul',
         { class: 'ar-list ar-list--compact', 'aria-label': 'Your weapons' },
         owned.map((id) => {
           const w = WEAPONS[id];
-          const u = save.weapons[id];
+          const st = weaponState(save, id);
+          const sum = sums.get(id);
+          const num = (label, value, top) => h('span', { class: `ar-wnum${top ? ' is-best' : ''}` }, h('span', { class: 'ar-wnum__label' }, label), h('strong', null, `${short(value)}/s`), top ? h('span', { class: 'ar-wnum__star', 'aria-label': 'best' }, '★') : null);
           return h(
             'li',
-            { class: `ar-item${weaponShown === id ? ' is-selected' : ''}` },
+            { class: `ar-item ar-wrow${weaponShown === id ? ' is-selected' : ''}`, style: w.signature ? { '--rarity': '#ffb35a' } : null },
             h(
               'button',
               {
@@ -165,12 +177,17 @@ export function renderHeroSheet(container, ctx) {
                   draw();
                 },
               },
-              h('span', { class: 'ar-item__icon' }, slotIcon(isMelee(id) ? id : 'staff', w.color, undefined, 26)),
-              h('span', { class: 'ar-item__name' }, `${w.name}${u ? ` +${u}` : ''}`),
-              h('span', { class: 'ar-tag ar-tag--quiet' }, isMelee(id) ? 'Melee' : 'Staff'),
+              h('span', { class: 'ar-item__icon' }, slotIcon(w.model, w.color, undefined, 26)),
+              h(
+                'span',
+                { class: 'ar-item__text' },
+                h('span', { class: 'ar-item__name' }, `${w.name}${st.upgrade ? ` +${st.upgrade}` : ''}`),
+                h('span', { class: 'ar-item__desc' }, w.role),
+                h('span', { class: 'ar-wnums' }, h('span', { class: 'ar-wnum ar-wnum--tier' }, `Tier ${st.tier}`), num('One', sum.single, sum.single >= bestSingle), num('Group', sum.group, sum.group >= bestGroup)),
+              ),
             ),
             save.equipped === id
-              ? h('span', { class: 'ar-tag' }, 'Equipped')
+              ? h('span', { class: 'ar-tag' }, 'In hand')
               : h(
                   'button',
                   {
@@ -182,44 +199,191 @@ export function renderHeroSheet(container, ctx) {
                       draw();
                     },
                   },
-                  'Equip',
+                  save.second === id ? '⇄ Equip' : 'Equip',
                 ),
           );
         }),
       ),
       missing.length ? h('p', { class: 'ar-panel__note' }, `Still to find: ${missing.map((id) => `${WEAPONS[id].name} (${WEAPONS[id].source.replace(/^Dropped by /, '').replace(/^Sold by /, 'sold by ').replace(/ in the forest$/, '')})`).join(', ')}.`) : null,
+      h('p', { class: 'ar-panel__note' }, 'Every world, and every New Game+ round, drops stronger copies of your weapons (a higher tier). A copy lifts your weapon to its tier and keeps the upgrades, mastery and rune.'),
+    );
+  }
+
+  /** Mastery, the skill choice and the second-weapon switch for a weapon. */
+  function masteryCard(id) {
+    const w = WEAPONS[id];
+    const st = weaponState(save, id);
+    const m = masteryLevel(st.points);
+    const rank = skillRank(m.level);
+    const nextAt = m.level < SKILL_AT ? SKILL_AT : m.level < 6 ? 6 : m.level < 10 ? 10 : null;
+    return h(
+      'section',
+      { class: 'ar-mastery', style: { '--staff': w.color }, 'aria-label': `Mastery of the ${w.name}` },
+      h(
+        'div',
+        { class: 'ar-mastery__head' },
+        h('span', { class: 'ar-mastery__level' }, `Mastery ${m.level}`),
+        h('span', { class: 'ar-mastery__bar', role: 'img', 'aria-label': m.next ? `${m.into} of ${m.next} points to the next level` : 'Highest mastery' }, h('span', { style: { width: `${m.next ? Math.min(100, (m.into / m.next) * 100) : 100}%` } })),
+        h('span', { class: 'ar-mastery__bonus' }, `+${2 * m.level} % damage`),
+      ),
+      h('p', { class: 'ar-panel__note' }, m.level >= MAX_MASTERY ? 'Mastered. ' : `Grows with every enemy you defeat with it (bosses and elites count more). `, nextAt ? (rank ? `The skill grows at mastery ${nextAt}.` : `At mastery ${SKILL_AT} you choose one of these skills:`) : null),
+      h(
+        'div',
+        { class: 'ar-skills', role: 'radiogroup', 'aria-label': 'Skill' },
+        SKILLS[id].map((sk) => {
+          const on = st.skill === sk.id && rank > 0;
+          return h(
+            'button',
+            {
+              class: `ar-skill${on ? ' is-on' : ''}`,
+              type: 'button',
+              role: 'radio',
+              'aria-checked': String(on),
+              disabled: !rank,
+              onclick: () => {
+                actions.setSkill(id, sk.id);
+                draw();
+              },
+            },
+            h('span', { class: 'ar-skill__name' }, sk.name, rank ? h('span', { class: 'ar-skill__rank' }, `Rank ${rank}`) : null),
+            h('span', { class: 'ar-skill__text' }, sk.text(Math.max(1, rank))),
+          );
+        }),
+      ),
+      rank ? h('p', { class: 'ar-panel__note' }, st.skill ? 'You can switch the skill any time.' : 'Pick one; you can switch any time.') : null,
+      save.equipped === id
+        ? null
+        : save.second === id
+          ? h('p', { class: 'ar-panel__note ar-mastery__second' }, '⇄ Your second weapon: switch with the button next to the weapon at the bottom left, or Q.')
+          : h(
+              'button',
+              {
+                class: 'ar-btn ar-btn--small',
+                type: 'button',
+                onclick: () => {
+                  actions.setSecond(id);
+                  draw();
+                },
+              },
+              '⇄ Make it the second weapon',
+            ),
+    );
+  }
+
+  /** The weapon's rune socket and the runes in the bag (socket, or combine three into a better one). */
+  function runeCard(id) {
+    const w = WEAPONS[id];
+    const inSocket = save.sockets[id] ?? null;
+    const bag = Object.entries(save.runes)
+      .filter(([, n]) => n > 0)
+      .sort(([a], [b]) => parseRune(b).grade - parseRune(a).grade || a.localeCompare(b));
+    const runeIcon = (rid, size) => slotIcon('rune', RUNES[parseRune(rid).type].color, undefined, size);
+    return h(
+      'section',
+      { class: 'ar-runes', 'aria-label': 'Runes' },
+      h(
+        'div',
+        { class: 'ar-runes__socket' },
+        inSocket ? h('span', { class: 'ar-item__icon' }, runeIcon(inSocket, 26)) : h('span', { class: 'ar-item__icon ar-runes__empty' }, slotIcon('empty', undefined, undefined, 26)),
+        h('span', { class: 'ar-item__text' }, h('span', { class: 'ar-item__name' }, inSocket ? runeName(inSocket) : 'Empty rune socket'), h('span', { class: 'ar-item__desc' }, inSocket ? runeText(inSocket) : bag.length ? `Put a rune into the ${w.name}:` : 'Elites, bosses, chests and the daily dungeon drop runes.')),
+        inSocket
+          ? h(
+              'button',
+              {
+                class: 'ar-btn ar-btn--small',
+                type: 'button',
+                onclick: () => {
+                  actions.socket(id, null);
+                  draw();
+                },
+              },
+              'Take out',
+            )
+          : null,
+        h('span', { class: 'ar-runes__shards', 'aria-label': `${save.shards} star shards` }, slotIcon('shard', undefined, undefined, 20), String(save.shards)),
+      ),
+      bag.length
+        ? h(
+            'ul',
+            { class: 'ar-runes__bag', 'aria-label': 'Runes in the bag' },
+            bag.map(([rid, n]) =>
+              h(
+                'li',
+                { class: 'ar-rune' },
+                h('span', { class: 'ar-rune__icon' }, runeIcon(rid, 22)),
+                h('span', { class: 'ar-item__text' }, h('span', { class: 'ar-rune__name' }, `${runeName(rid)}${n > 1 ? ` ×${n}` : ''}`), h('span', { class: 'ar-item__desc' }, runeText(rid))),
+                h(
+                  'button',
+                  {
+                    class: 'ar-btn ar-btn--small',
+                    type: 'button',
+                    'aria-label': `Put ${runeName(rid)} into the ${w.name}`,
+                    onclick: () => {
+                      actions.socket(id, rid);
+                      draw();
+                    },
+                  },
+                  inSocket ? 'Swap in' : 'Socket',
+                ),
+                n >= 3 && parseRune(rid).grade < MAX_GRADE
+                  ? h(
+                      'button',
+                      {
+                        class: 'ar-btn ar-btn--small ar-btn--primary',
+                        type: 'button',
+                        'aria-label': `Combine three ${runeName(rid)} into one better rune`,
+                        onclick: () => {
+                          actions.combine(rid);
+                          draw();
+                        },
+                      },
+                      '3 → 1',
+                    )
+                  : null,
+              ),
+            ),
+          )
+        : null,
     );
   }
 
   function upgradeCard(id, animate) {
     const w = WEAPONS[id];
-    const u = save.weapons[id];
+    const st = weaponState(save, id);
+    const u = st.upgrade;
+    const cap = upgradeCap(st.tier);
     const rows = upgradePreview(save, id);
-    const cost = upgradeCost(u);
+    const cost = upgradeCost(u, st.tier);
+    const shards = shardCost(u);
     const card = h(
       'section',
       { class: 'ar-forge', style: { '--staff': w.color }, 'aria-label': `Upgrade ${w.name}` },
       h(
         'div',
         { class: 'ar-forge__head' },
-        h('span', { class: 'ar-forge__icon' }, slotIcon(isMelee(id) ? id : 'staff', w.color, undefined, 44)),
-        h('div', null, h('span', { class: 'ar-forge__name' }, w.name), h('span', { class: 'ar-forge__desc' }, describeWeapon(id))),
+        h('span', { class: 'ar-forge__icon' }, slotIcon(w.model, w.color, undefined, 44)),
+        h('div', null, h('span', { class: 'ar-forge__name' }, w.name), h('span', { class: 'ar-forge__desc' }, w.role), h('span', { class: 'ar-forge__tier' }, `Tier ${st.tier}`, w.signature ? h('span', { class: 'ar-forge__sig' }, 'Signature') : null, h('span', { class: 'ar-forge__type' }, w.type === 'melee' ? 'Melee' : 'Staff'))),
         h('span', { class: 'ar-forge__level', 'aria-label': `Upgrade level ${u}` }, `+${u}`),
       ),
-      h('div', { class: 'ar-forge__pips', 'aria-hidden': 'true' }, Array.from({ length: MAX_UPGRADE }, (_, i) => h('span', { class: `ar-pip${i < u ? ' is-on' : ''}${animate && i === u - 1 ? ' is-new' : ''}` }))),
+      h(
+        'div',
+        { class: 'ar-forge__pips', style: { gridTemplateColumns: `repeat(${cap <= 15 ? cap : Math.ceil(cap / 2)}, 1fr)` }, 'aria-hidden': 'true' },
+        Array.from({ length: cap }, (_, i) => h('span', { class: `ar-pip${i < u ? ' is-on' : ''}${i >= 10 ? ' is-star' : ''}${animate && i === u - 1 ? ' is-new' : ''}` })),
+      ),
     );
     if (!rows) {
       card.append(
         h(
           'table',
           { class: 'ar-forge__table' },
-          h('caption', { class: 'ar-forge__step' }, `Fully upgraded: +${MAX_UPGRADE}`),
+          h('caption', { class: 'ar-forge__step' }, `Fully upgraded: +${cap}`),
           h(
             'tbody',
             null,
-            weaponNumbers(save, id).map((r) => h('tr', null, h('th', { scope: 'row' }, r.label), h('td', { class: 'ar-forge__next' }, h('span', { class: 'ar-forge__val' }, String(r.value))))),
+            weaponNumbers(save, id).map((r) => h('tr', null, h('th', { scope: 'row' }, r.label), h('td', { class: 'ar-forge__next' }, h('span', { class: 'ar-forge__val' }, fmt(r.value))))),
           ),
         ),
+        h('p', { class: 'ar-panel__note' }, 'A copy of a higher tier raises the limit.'),
       );
       return card;
     }
@@ -237,31 +401,34 @@ export function renderHeroSheet(container, ctx) {
               'tr',
               { class: `${r.special ? 'is-special' : ''}${better ? '' : ' is-same'}`, 'data-label': r.label },
               h('th', { scope: 'row' }, r.label, r.special ? h('span', { class: 'ar-new' }, 'New') : null),
-              h('td', { class: 'ar-forge__now' }, h('span', { class: 'ar-forge__val' }, String(r.now))),
+              h('td', { class: 'ar-forge__now' }, h('span', { class: 'ar-forge__val' }, fmt(r.now))),
               h('td', { class: 'ar-forge__arrow', 'aria-hidden': 'true' }, '→'),
-              h('td', { class: 'ar-forge__next' }, h('span', { class: 'ar-forge__val' }, String(r.next)), better && typeof r.now === 'number' ? h('span', { class: 'ar-forge__diff' }, ` +${r.next - r.now}`) : null),
+              h('td', { class: 'ar-forge__next' }, h('span', { class: 'ar-forge__val' }, fmt(r.next)), better && typeof r.now === 'number' ? h('span', { class: 'ar-forge__diff' }, ` +${fmt(r.next - r.now)}`) : null),
             );
           }),
         ),
       ),
     );
-    const short = cost - save.gold;
+    const goldShort = cost - save.gold;
+    const shardsShort = shards - save.shards;
+    const shardText = shards ? ` and ${shards} star ${shards === 1 ? 'shard' : 'shards'}` : '';
     card.append(
       h(
         'button',
         {
           class: 'ar-btn ar-btn--gold ar-forge__button',
           type: 'button',
-          disabled: short > 0,
+          disabled: goldShort > 0 || shardsShort > 0,
           onclick: () => {
             const before = upgradePreview(save, id);
             if (actions.upgrade(id)) draw({ rows: before, goldFrom: save.gold + cost });
           },
         },
         h('span', { class: 'ar-gold__coin' }),
-        short > 0 ? `+${u + 1} costs ${cost} gold (${short} more)` : `Upgrade to +${u + 1} for ${cost} gold`,
+        goldShort > 0 ? `+${u + 1} costs ${cost} gold${shardText} (${goldShort} more gold)` : shardsShort > 0 ? `+${u + 1} needs ${shards} star ${shards === 1 ? 'shard' : 'shards'} (you have ${save.shards})` : `Upgrade to +${u + 1} for ${cost} gold${shardText}`,
       ),
     );
+    if (u === 9 || (u >= 10 && shards)) card.append(h('p', { class: 'ar-panel__note' }, `Past +10 each step also needs star shards (from elites, bosses, chests and the daily dungeon). This tier goes up to +${cap}.`));
     return card;
   }
 
@@ -283,11 +450,11 @@ export function renderHeroSheet(container, ctx) {
       const [now, next] = tr.querySelectorAll('.ar-forge__val');
       // The old "next" is what "now" has become; the new "next" grew from the old one.
       for (const [el, from] of [
-        [now, old.now],
-        [next, old.next],
+        [now, fmt(old.now)],
+        [next, fmt(old.next)],
       ]) {
-        if (String(from) === el.textContent) continue;
-        el.dataset.from = String(from);
+        if (from === el.textContent || from.replace(/[\d.]+/, '') !== el.textContent.replace(/[\d.]+/, '')) continue; // the same, or another unit (k to M): no roll
+        el.dataset.from = from;
         el.dataset.to = el.textContent;
         el.parentElement.classList.add('is-bumped');
         rolling.push(el);
@@ -404,7 +571,8 @@ export function renderHeroSheet(container, ctx) {
         `Fighting with the ${w.name}`,
         row('Damage per hit', s.hit, s.bonus.power),
         row('Attacks per second', s.attacksPerSecond.toFixed(2), s.bonus.haste),
-        row('Damage per second', Math.round(damagePerSecond(s))),
+        row('One enemy, damage per second', short(singleDps(s))),
+        row('Groups, damage per second', short(groupDps(s))),
         row(s.melee ? 'Reach' : 'Range', `${s.range} m`),
         s.targets > 1 && row(s.melee ? 'Enemies per swing' : 'Enemies at once', s.targets),
         s.block > 0 && row('Damage blocked', `${Math.round(s.block * 100)} %`),
@@ -416,6 +584,8 @@ export function renderHeroSheet(container, ctx) {
         row('Enemies defeated', save.kills),
         row('Bosses defeated', bossesBeaten.length ? bossesBeaten.join(', ') : 'none yet'),
         row('Items found', `${save.items.length}`),
+        row('Weapons found', `${Object.keys(save.weapons).length} of ${WEAPON_ORDER.length}`),
+        row('Star shards', save.shards),
         row('Time played', formatTime(save.playTime)),
       ),
     );

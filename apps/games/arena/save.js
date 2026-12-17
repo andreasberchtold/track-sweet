@@ -8,13 +8,13 @@
 
 import { MAX_LEVEL, WORLD_RADIUS, playerStats } from './logic.js';
 import { MAX_CYCLE, SLOTS, item as getItem } from './gear.js';
-import { MAX_UPGRADE, WEAPONS } from './weapons.js';
+import { MAX_TIER, WEAPONS, isMelee, parseRune, skillOf, tierOf, upgradeCap } from './weapons.js';
 import { WORLD_IDS, isUnlocked } from './worlds/index.js';
 import { normalizeAppearance } from './appearance.js';
 import { normalizePerks } from './perks.js';
 
 export const SAVE_ID = 'arena-save';
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 export function newSave() {
   return {
@@ -27,13 +27,20 @@ export function newSave() {
     hp: playerStats(1).maxHp,
     world: 'forest',
     player: { x: 0, z: 0, facing: 0 },
-    weapons: { spark: 0 }, // owned staffs and their upgrade level
-    equipped: 'spark', // the staff in hand
+    weapons: { spark: 0 }, // owned weapons and their upgrade level
+    tiers: { spark: 1 }, // weapon -> tier (weapons.js)
+    mastery: {}, // weapon -> mastery points
+    skills: {}, // weapon -> the chosen skill's id
+    sockets: {}, // weapon -> the rune in its socket
+    runes: {}, // rune id ("fire2") -> how many in the bag
+    shards: 0, // star shards, for upgrades past +10
+    equipped: 'spark', // the weapon in hand
+    second: null, // the weapon to switch to with one tap
     gear: {}, // slot -> item id
     items: [], // every item owned
     looks: {}, // slot -> item id whose look is shown instead, or "none" (hat and amulet)
     bosses: {}, // world -> times defeated
-    misses: {}, // staff drop rolls without luck
+    misses: {}, // weapon drop rolls without luck (per weapon; "tier": stronger copies; "sig:<world>": signature weapons)
     bossMisses: {}, // world -> boss kills without the legendary
     cycle: 0, // New Game+ round: 0 the first time through
     chests: {}, // world -> ids of chests opened in this round
@@ -58,13 +65,37 @@ export function normalizeSave(raw) {
   s.kills = Math.round(num(data.kills, 0, 0));
   s.playTime = num(data.playTime, 0, 0);
 
+  // Weapons. Before version 5 there were no tiers: a weapon counts as found in
+  // the forest of the round you are in, and its upgrades count as mastery.
+  const cycle = Math.round(num(data.cycle, 0, 0, MAX_CYCLE));
+  const v5 = (data.version ?? 1) >= 5;
+  s.tiers = {};
   for (const [id, upgrade] of Object.entries(data.weapons ?? {})) {
-    if (WEAPONS[id]) s.weapons[id] = Math.round(num(upgrade, 0, 0, MAX_UPGRADE));
+    if (!WEAPONS[id]) continue;
+    const tier = Math.round(num(v5 ? data.tiers?.[id] : tierOf('forest', cycle), 1, 1, MAX_TIER));
+    s.tiers[id] = tier;
+    s.weapons[id] = Math.round(num(upgrade, 0, 0, upgradeCap(tier)));
+    const points = Math.round(num(v5 ? data.mastery?.[id] : s.weapons[id] * 30, 0, 0, 1e7));
+    if (points) s.mastery[id] = points;
+    if (skillOf(id, data.skills?.[id])) s.skills[id] = data.skills[id];
+    if (parseRune(data.sockets?.[id])) s.sockets[id] = data.sockets[id];
   }
+  s.tiers.spark ??= 1;
   s.equipped = s.weapons[data.equipped] !== undefined ? data.equipped : 'spark';
-  for (const [id, n] of Object.entries(data.misses ?? {})) {
-    if (WEAPONS[id]) s.misses[id] = Math.round(num(n, 0, 0, 100));
+  s.second = s.weapons[data.second] !== undefined && data.second !== s.equipped ? data.second : null;
+  if (!v5 && !s.second) {
+    // The best-upgraded weapon of the other kind (staff or melee), to switch to.
+    const other = Object.keys(s.weapons).filter((id) => isMelee(id) !== isMelee(s.equipped)).sort((a, b) => s.weapons[b] - s.weapons[a]);
+    s.second = other[0] ?? null;
   }
+  for (const [id, n] of Object.entries(data.misses ?? {})) {
+    if (WEAPONS[id] || id === 'tier' || /^sig:\w+$/.test(id)) s.misses[id] = Math.round(num(n, 0, 0, 1000));
+  }
+  for (const [id, n] of Object.entries(data.runes ?? {})) {
+    const count = Math.round(num(n, 0, 0, 999));
+    if (parseRune(id) && count) s.runes[id] = count;
+  }
+  s.shards = Math.round(num(data.shards, 0, 0, 1e6));
 
   s.items = [...new Set((Array.isArray(data.items) ? data.items : []).filter((id) => getItem(id)))];
   for (const slot of SLOTS) {

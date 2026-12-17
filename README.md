@@ -487,29 +487,72 @@ screens keep their size; only their content scrolls.
 slots (weapon, hat, robe, boots, amulet) and per slot what you own. Equipment has a rarity (common, rare, epic, legendary) and
 fixed stats (health, power, attack speed, move speed, regeneration, luck),
 shown against what you wear in green and red. Every item also changes how
-the mage looks. Weapons are upgraded here with gold, up to +10: the card
-shows exactly what the next step gives in numbers (damage per hit, attacks
-per second, damage per second, and on some steps one more target, a bigger
-splash or one more lightning jump, marked "New"), and an upgrade gets a
-flash, sparks, a chime and the new numbers counting up. "Looks" lets any
+the mage looks. Weapons are upgraded here: the card shows the tier and
+exactly what the next step gives in numbers (damage per hit, attacks per
+second, damage per second against one enemy and against a group, and on
+some steps one more target, a bigger splash or one more lightning jump,
+marked "New"), and an upgrade gets a flash, sparks, a chime and the new
+numbers counting up. Below it: mastery and the skill choice, the rune
+socket and the runes in the bag, and all your weapons to compare. "Looks" lets any
 item you own lend its look to a slot, or show no hat or no amulet; the 3D
 figure stays in view while the options scroll. "Stats" shows the hero's
 numbers with the weapon in hand, bonuses from equipment and
 progress.
 
-Weapons. Staffs attack from 9 m. Melee weapons hit harder and strike
-several enemies per swing, and block part of the damage you take, but you
-have to stand next to the enemy.
+Weapons. Staffs attack from 9 m. Melee weapons hit harder and block part
+of the damage you take (or dodge it), but you have to stand next to the
+enemy. Each weapon has a role; the Hero screen lists everything you own with
+two comparable numbers, damage per second against one enemy and against a
+group of five, and a star on the best of each.
 
-| Weapon | Attack | Upgrades improve | Found |
-| --- | --- | --- | --- |
-| Apprentice staff | one bolt | damage, attack speed | from the start |
-| Twin staff | bolts at 2 to 5 enemies at once | damage, targets | boars (forest) |
-| Ember staff | fireball with splash damage | damage, splash | golems (forest) |
-| Storm staff | lightning that jumps between enemies | damage, jumps | golems (forest) |
-| Iron sword | quick swings at the enemies in front, blocks 15 % | damage, targets, block | the merchant (60 gold) |
-| War axe | wide swings all around, blocks 20 % | damage, targets, block | boars (forest) |
-| Stone hammer | heavy blow, shockwave, pushes enemies back, blocks 25 % | damage, shockwave, block | golems (forest) |
+| Weapon | Role | Found |
+| --- | --- | --- |
+| Apprentice staff | all-rounder: quick bolts | from the start |
+| Twin staff | bolts at 2 to 5 enemies at once | boars (forest) |
+| Ember staff | fireballs with splash damage | golems (forest) |
+| Storm staff | lightning that jumps between enemies | golems (forest) |
+| Iron sword | duels: most damage to one enemy, blocks 20 to 30 % | the merchant (60 gold) |
+| War axe | wide swings for groups, blocks 15 to 25 % | boars (forest) |
+| Stone hammer | slow blows, shockwave, pushes back, blocks 10 to 20 % | golems (forest) |
+| Desert spear | long reach (3.5 m), hits a line of enemies | mummies (desert) |
+| Frost staff | slows every enemy it hits | yetis (frozen peaks) |
+| Venom daggers | very fast stabs that poison, dodges hits | bog lurkers (swamp) |
+| Ember flail | spins and hits everything around | lava golems (volcano) |
+| Thornback's briar | quick cuts that bleed | Thornback |
+| Pharaoh's sunstaff | a beam through every enemy in a line | the Sand Pharaoh |
+| Glacier maul | shockwaves that slow | the Frost Titan |
+| Soul reaper | wide reaps that heal you | the Bog Lich |
+| Magma staff | huge fireballs that leave enemies burning | the Magma Lord |
+
+How a weapon grows (`weapons.js`):
+
+- Upgrades: gold, +15 % damage per step, and on some steps one more
+  target, a bigger splash or another jump. Up to +10 at first; a higher
+  tier raises the limit by one every three tiers, and steps past +10 also
+  need star shards (from elites, bosses, chests and the daily dungeon).
+- Tiers: every world drops stronger copies of the weapons you have (forest
+  tier 1 to volcano tier 5, five more per New Game+ round), more often from
+  elites and for the weapons in your hands. A copy lifts your weapon to its
+  tier (+8 % damage per tier) and keeps its upgrades, mastery and rune.
+  Bosses drop their signature weapon a quarter of the time at first,
+  likelier with every try, and again at a higher tier in New Game+.
+- Mastery: every enemy defeated with a weapon counts (elites and bosses
+  more); each level gives +2 % damage, up to 10. At mastery 3 you choose
+  one of the weapon's two skills (for example the hammer's Earthquake or
+  Stunning blows), which grows at mastery 6 and 10 and can be switched any
+  time.
+- Runes: one socket per weapon. Fire (burning), frost (slows), blood
+  (heals from damage), swift, might, keen (critical hits) and guard, in
+  three grades; three of a grade make one of the next. Runes come from
+  elites, bosses, chests and the daily dungeon.
+- Two weapons in hand: the button next to the weapon at the bottom left (or
+  Q) switches to the second one, for example a staff for groups and a
+  sword for the boss.
+
+Saves from before tiers (version 4 and older) get every weapon at the
+forest's tier of the round they are in, mastery from their upgrades (so a
++10 weapon can pick its skill right away), and the best weapon of the other
+kind as the second weapon.
 
 Loot. Enemies drop equipment now and then (a beam of light in the rarity's
 colour; walk close to pick it up), bosses always drop a rare or epic piece
@@ -538,7 +581,7 @@ textures (grass, sand, snow, mud, ash, rock, bark, leaves, water, lava) are
 drawn in code too (`worlds/textures.js`); water and lava drift, and grass,
 flowers and trees sway in the wind. Rules
 without 3D (all tested in Node): `logic.js` (levels, enemies, camps,
-targets), `stats.js` (the hero's numbers from level, gear and staff),
+targets), `stats.js` (the hero's numbers from level, gear and weapon, and the damage per second used to compare weapons),
 `weapons.js`, `gear.js` (the item catalog, drops, prices, New Game+
 items), `save.js`, `layout.js` (each world's cliffs, river, rocks,
 landmark, chests and boss plateau, seeded and checked to be reachable),

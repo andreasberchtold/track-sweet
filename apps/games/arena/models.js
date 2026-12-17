@@ -99,6 +99,48 @@ export function weaponModel(id, colour) {
     g.add(mesh(new THREE.BoxGeometry(0.46, 0.28, 0.28), metal, 0, 0.92, 0), mesh(new THREE.BoxGeometry(0.5, 0.06, 0.32), mat('#5a5560'), 0, 0.92, 0));
     g.rotation.x = 0.3;
     g.userData.tip = new THREE.Vector3(0, 0.92, 0);
+  } else if (id === 'spear') {
+    g.add(mesh(new THREE.CylinderGeometry(0.035, 0.04, 1.9, 6), wood, 0, 0.45, 0));
+    g.add(mesh(new THREE.ConeGeometry(0.08, 0.36, 4), metal, 0, 1.55, 0), mesh(new THREE.TorusGeometry(0.05, 0.018, 4, 8), mat('#c9a64a', { metalness: 0.5, roughness: 0.4 }), 0, 1.36, 0).rotateX(Math.PI / 2));
+    g.rotation.x = 0.45;
+    g.userData.tip = new THREE.Vector3(0, 1.6, 0);
+  } else if (id === 'daggers') {
+    // One dagger in the hand (the other is tucked away); short and quick.
+    g.add(mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.2, 6), mat('#3a2a20'), 0, 0, 0));
+    g.add(mesh(new THREE.BoxGeometry(0.2, 0.04, 0.06), mat('#5a5560'), 0, 0.11, 0));
+    g.add(mesh(new THREE.BoxGeometry(0.07, 0.5, 0.02), metal, 0, 0.38, 0), mesh(new THREE.ConeGeometry(0.05, 0.12, 4), metal, 0, 0.69, 0).rotateY(Math.PI / 4));
+    g.rotation.x = 0.5;
+    g.userData.tip = new THREE.Vector3(0, 0.6, 0);
+  } else if (id === 'flail') {
+    g.add(mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.75, 6), wood, 0, 0.1, 0));
+    for (let i = 0; i < 4; i += 1) g.add(mesh(new THREE.TorusGeometry(0.05, 0.016, 4, 8), mat('#5a5560'), 0.06 * i, 0.5 + 0.08 * i, 0).rotateY((i % 2) * (Math.PI / 2)));
+    const ball = mesh(new THREE.IcosahedronGeometry(0.17, 0), metal, 0.3, 0.86, 0);
+    g.add(ball);
+    for (let i = 0; i < 6; i += 1) {
+      const spike = mesh(new THREE.ConeGeometry(0.04, 0.13, 4), mat('#5a5560'), 0.3, 0.86, 0);
+      const d = [
+        [1, 0, 0],
+        [-1, 0, 0],
+        [0, 1, 0],
+        [0, -1, 0],
+        [0, 0, 1],
+        [0, 0, -1],
+      ][i];
+      spike.position.x += d[0] * 0.18;
+      spike.position.y += d[1] * 0.18;
+      spike.position.z += d[2] * 0.18;
+      spike.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...d));
+      g.add(spike);
+    }
+    g.rotation.x = 0.3;
+    g.userData.tip = new THREE.Vector3(0.3, 0.86, 0);
+  } else if (id === 'scythe') {
+    g.add(mesh(new THREE.CylinderGeometry(0.035, 0.04, 1.7, 6), mat('#3e3446'), 0, 0.35, 0));
+    const blade = mesh(new THREE.TorusGeometry(0.42, 0.045, 4, 16, Math.PI * 0.75), metal, -0.36, 1.16, 0);
+    blade.scale.set(1, 0.55, 0.6);
+    g.add(blade);
+    g.rotation.x = 0.3;
+    g.userData.tip = new THREE.Vector3(-0.4, 1.2, 0);
   } else {
     g.add(mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.5, 6), wood, 0, 0, 0));
     const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.13, 1), new THREE.MeshBasicMaterial({ color: colour }));

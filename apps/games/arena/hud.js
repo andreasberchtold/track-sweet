@@ -6,7 +6,7 @@
 import { h, mount } from '../../../core/dom.js';
 
 /**
- * actions: { exit, hero(slot?), settings, shop, map }. Returns the elements
+ * actions: { exit, hero(slot?), settings, shop, map, swap }. Returns the elements
  * to put on the page (in order) and what can be shown.
  */
 export function createHud(actions) {
@@ -40,6 +40,10 @@ export function createHud(actions) {
   const fade = h('div', { class: 'ar-fade' }, fadeText);
   const edges = h('div', { class: 'ar-edges', 'aria-hidden': 'true' });
   const weaponPill = h('button', { class: 'ar-chip ar-chip--button ar-weaponpill', type: 'button', onclick: () => actions.hero('staff') }, weaponDot, weaponText);
+  // The second weapon: one tap (or Q) switches.
+  const swapDot = h('span', { class: 'ar-weaponpill__dot' });
+  const swapButton = h('button', { class: 'ar-chip ar-chip--button ar-swap', type: 'button', hidden: true, onclick: () => actions.swap() }, h('span', { class: 'ar-swap__arrows', 'aria-hidden': 'true' }, '⇄'), swapDot);
+  const weaponRow = h('div', { class: 'ar-weaponrow' }, weaponPill, swapButton);
   const top = h(
     'div',
     { class: 'ar-hud' },
@@ -88,7 +92,7 @@ export function createHud(actions) {
     mapCanvas,
     /** The elements, in page order: [behind the stick] and [in front of it]. */
     behind: [floaters, edges],
-    front: [top, bossBar, weaponPill, interact, notice, banner, hint],
+    front: [top, bossBar, weaponRow, interact, notice, banner, hint],
     last: [fade],
 
     stats({ hp, maxHp, xp, xpNeeded, level, gold, perks = 0 }) {
@@ -106,6 +110,14 @@ export function createHud(actions) {
     weapon(name, colour) {
       weaponDot.style.background = colour;
       weaponText.textContent = name;
+    },
+    /** The weapon to switch to: { name, colour }, or null (the button hides). */
+    second(w) {
+      swapButton.hidden = !w;
+      if (!w) return;
+      swapDot.style.background = w.colour;
+      swapButton.setAttribute('aria-label', `Switch to ${w.name}`);
+      swapButton.title = `Switch to ${w.name} (Q)`;
     },
     world(name, colour) {
       worldText.textContent = name;

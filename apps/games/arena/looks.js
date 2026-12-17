@@ -19,7 +19,7 @@ export function heroFigure(save, look) {
   return {
     element(size = 'large') {
       preview ??= createPreview();
-      preview.update(look(), save.equipped, WEAPONS[save.equipped].color, save.appearance ?? DEFAULT_APPEARANCE);
+      preview.update(look(), WEAPONS[save.equipped].model, WEAPONS[save.equipped].color, save.appearance ?? DEFAULT_APPEARANCE);
       preview.element.classList.toggle('ar-preview--small', size === 'small');
       return preview.element;
     },

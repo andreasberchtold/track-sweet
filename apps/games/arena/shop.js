@@ -5,7 +5,7 @@ import { h, mount } from '../../../core/dom.js';
 import { RARITIES, SLOT_NAMES, STATS, compareItem, price, shopStock, item as getItem } from './gear.js';
 import { WORLDS, unlockedWorlds } from './worlds/index.js';
 import { lookColour, slotIcon } from './icons.js';
-import { WEAPONS } from './weapons.js';
+import { WEAPONS, tierOf } from './weapons.js';
 import { keepScroll } from './looks.js';
 import { perkResetCost } from './perks.js';
 import { panelHead } from './ui.js';
@@ -137,7 +137,7 @@ export function renderShop(container, ctx) {
           'li',
           { class: 'ar-item' },
           h('span', { class: 'ar-item__icon' }, slotIcon(id, w.color, undefined, 28)),
-          h('div', { class: 'ar-item__text' }, h('span', { class: 'ar-item__name' }, w.name), h('span', { class: 'ar-item__desc' }, 'Melee: hits hard and blocks part of the damage, but you have to get close.')),
+          h('div', { class: 'ar-item__text' }, h('span', { class: 'ar-item__name' }, w.name), h('span', { class: 'ar-item__desc' }, `${w.role}. Melee: you have to get close. Tier ${tierOf('forest', save.cycle)}.`)),
           save.weapons[id] !== undefined
             ? h('span', { class: 'ar-tag' }, 'Owned')
             : h(

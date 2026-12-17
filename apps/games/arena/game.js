@@ -41,7 +41,7 @@ import {
   xpToNext,
 } from './logic.js';
 import { heroStats } from './stats.js';
-import { WEAPONS, rollDrop, upgradeCost } from './weapons.js';
+import { WEAPONS, combineRunes, masteryGain, masteryLevel, rollDrop, rollRune, rollSignature, rollTierDrop, runeName, shardCost, skillOf, skillRank, tierOf, upgradeCap, upgradeCost } from './weapons.js';
 import { MAX_CYCLE, RARITIES, chestLoot, rollBossDrop, rollEnemyDrop, sellValue, item as getItem } from './gear.js';
 import { SAVE_ID, exportFile, newSave, normalizeSave } from './save.js';
 import { DUNGEON_GATE, HOME_GATE, MERCHANT, WORLDS, campAvoid, forestGates, isUnlocked, layoutFor, nextWorld, unlockedWorlds, worldInfo, worldZones } from './worlds/index.js';
@@ -76,6 +76,8 @@ const RESPAWN_CLEARANCE = 14; // enemies come back only when the hero is this fa
 const ACTIVE_WITHIN = 40; // enemies further away are not updated or drawn
 const PICKUP_RADIUS = 1.6;
 const MAGNET_RADIUS = 4;
+const STATUS_TINT = { stun: [0.55, 0.5, 0.1], slow: [0.12, 0.3, 0.7], burn: [0.6, 0.22, 0], poison: [0.2, 0.5, 0.08], bleed: [0.55, 0.02, 0.06] };
+const SWAP_PAUSE = 0.25; // seconds before the first attack with the other weapon
 
 export function mount({ root, store, leave }) {
   // ---- page -----------------------------------------------------------------
@@ -83,7 +85,7 @@ export function mount({ root, store, leave }) {
   const overlay = h('div', { class: 'ar-overlay', hidden: true });
   const stickKnob = h('span', { class: 'ar-stick__knob' });
   const stickBase = h('div', { class: 'ar-stick', hidden: true }, stickKnob);
-  const ui = createHud({ exit: () => exit(), hero: (slot) => openHero(slot), settings: () => openSettings(), shop: () => openShop(), map: () => openMap() });
+  const ui = createHud({ exit: () => exit(), hero: (slot) => openHero(slot), settings: () => openSettings(), shop: () => openShop(), map: () => openMap(), swap: () => !panel && !loading && swapWeapons() });
   const mapCanvas = ui.mapCanvas;
   const frame = h('div', { class: 'ar-root' }, canvasHost, ...ui.behind, stickBase, ...ui.front, overlay, ...ui.last);
   mountNodes(root, frame);
@@ -369,6 +371,8 @@ export function mount({ root, store, leave }) {
     const newToday = before.day !== run.key || !before.today || run.time < before.today;
     // Two finds of the day's world, rare or better.
     for (let i = 0; i < 2; i += 1) dropLoot(chestLoot(world.loot, save.cycle).item, e.x + (i - 0.5) * 1.8, e.z + 1.2);
+    gainShards(2 + save.cycle, e);
+    gainRune(rollRune(save.cycle), e);
     for (const g of world.gates) if (g.exit) g.setOpen(true, 'Back to the forest');
     ui.boss(null);
     sfx.victory();
@@ -608,6 +612,19 @@ export function mount({ root, store, leave }) {
     const colour = WEAPONS[save.equipped].color;
     player.hand.rotation.x = -0.6; // a little flick, eased back in render()
     const from = player.tip.getWorldPosition(new THREE.Vector3());
+    if (stats.beam) {
+      // A sunbeam: every enemy on the line from the hero through the target, to the end of the range.
+      const me = save.player;
+      const dx = targets[0].x - me.x;
+      const dz = targets[0].z - me.z;
+      const d = Math.hypot(dx, dz) || 1;
+      const end = new THREE.Vector3(me.x + (dx / d) * stats.range, 0.8, me.z + (dz / d) * stats.range);
+      const line = lightning([from, end], colour);
+      world.scene.add(line);
+      effects.push({ mesh: line, age: 0, life: 0.2, kind: 'line' });
+      for (const e of onLine(me, dx / d, dz / d, 0, stats.range, 0.9)) hitEnemy(e, stats.hit);
+      return;
+    }
     if (stats.chains) {
       const chain = chainTargets(targets[0], enemies, stats.chains, stats.chainRange);
       const line = lightning([from, ...chain.map((e) => new THREE.Vector3(e.x, 0.8, e.z))], colour);
@@ -620,8 +637,18 @@ export function mount({ root, store, leave }) {
       const mesh = bolt(colour, stats.splash ? 1.5 : 1);
       mesh.position.copy(from);
       world.scene.add(mesh);
-      bolts.push({ mesh, target, damage: stats.hit, splash: stats.splash, speed: stats.splash ? 14 : 18, aim: new THREE.Vector3(target.x, 0.6, target.z) });
+      bolts.push({ mesh, target, damage: stats.hit, splash: stats.splash, pierce: stats.pierce, from: { x: save.player.x, z: save.player.z }, speed: stats.splash ? 14 : 18, aim: new THREE.Vector3(target.x, 0.6, target.z) });
     }
+  }
+
+  /** Living enemies near a line: from `p` along the unit direction (dx, dz), between `from` and `to` metres, within `width` (plus their size). Nearest first. */
+  function onLine(p, dx, dz, from, to, width) {
+    return enemies
+      .filter((e) => e.hp > 0)
+      .map((e) => ({ e, t: (e.x - p.x) * dx + (e.z - p.z) * dz, off: Math.abs((e.x - p.x) * dz - (e.z - p.z) * dx) }))
+      .filter((o) => o.t >= from && o.t <= to && o.off <= width + o.e.radius * 0.5)
+      .sort((a, b) => a.t - b.t)
+      .map((o) => o.e);
   }
 
   function updateBolts(dt) {
@@ -642,6 +669,20 @@ export function mount({ root, store, leave }) {
   function land(b) {
     const where = { x: b.aim.x, z: b.aim.z };
     if (b.target.hp > 0) hitEnemy(b.target, b.damage);
+    if (b.pierce) {
+      // Piercing bolts fly on through the enemies behind the target.
+      const dx = where.x - b.from.x;
+      const dz = where.z - b.from.z;
+      const d = Math.hypot(dx, dz) || 1;
+      const behind = onLine(b.from, dx / d, dz / d, d + 0.1, d + 5, 0.8).filter((e) => e !== b.target).slice(0, b.pierce);
+      for (const e of behind) hitEnemy(e, Math.max(1, Math.round(b.damage * 0.7)));
+      if (behind.length) {
+        const last = behind[behind.length - 1];
+        const line = lightning([new THREE.Vector3(where.x, 0.6, where.z), new THREE.Vector3(last.x, 0.6, last.z)], WEAPONS[save.equipped].color);
+        world.scene.add(line);
+        effects.push({ mesh: line, age: 0, life: 0.15, kind: 'line' });
+      }
+    }
     if (b.splash) {
       for (const e of within(where, enemies, b.splash.radius)) if (e !== b.target) hitEnemy(e, Math.max(1, Math.round(b.damage * b.splash.share)));
       addRing(where, WEAPONS[save.equipped].color, b.splash.radius, 0.35);
@@ -660,11 +701,11 @@ export function mount({ root, store, leave }) {
   function hitEnemy(e, raw, plain = false) {
     if (e.hp <= 0) return;
     if (plain) {
-      // Thorns: no crits or bonuses, no immunity check.
+      // Thorns, burning, poison, bleeding: no crits or bonuses, no immunity check.
       const damage = Math.max(1, Math.round(raw));
       e.hp -= damage;
-      e.flash = 0.12;
-      pop(`${damage}`, e.x, e.height, e.z, 'ar-pop--hit');
+      if (plain === true) e.flash = 0.12;
+      pop(`${damage}`, e.x, e.height, e.z, plain === true ? 'ar-pop--hit' : `ar-pop--dot ar-pop--${plain}`);
       if (e.hp <= 0) defeat(e);
       return;
     }
@@ -679,6 +720,7 @@ export function mount({ root, store, leave }) {
     let damage = raw;
     if (e.dazed > 0) damage *= 1.5; // a dazed boss takes more
     if ((e.boss || e.elite) && stats.slayer) damage *= 1 + stats.slayer; // perk: Giant slayer
+    if (stats.shatter && e.slowLeft > 0) damage *= 1 + stats.shatter; // weapon: shatter / frostbite
     if (e.elite === 'armoured') damage *= ELITE.armour;
     if (world.twist === 'glass') damage *= 2; // dungeon twist: Glass cannon
     const crit = stats.crit > 0 && Math.random() < stats.crit; // perk: Keen eye
@@ -687,8 +729,48 @@ export function mount({ root, store, leave }) {
     e.hp -= damage;
     e.flash = 0.12;
     pop(crit ? `${damage}!` : `${damage}`, e.x, e.height, e.z, crit ? 'ar-pop--crit' : 'ar-pop--hit');
+    afflict(e, damage);
     provoke(e);
     if (e.hp <= 0) defeat(e);
+  }
+
+  /** What the weapon does to an enemy it hits besides damage: slow, stop, burn/poison/bleed, and healing the hero. */
+  function afflict(e, damage) {
+    if (stats.slow) {
+      e.slowLeft = stats.slow.time;
+      e.slowFactor = e.boss ? stats.slow.factor / 2 : stats.slow.factor; // bosses shrug off half
+    }
+    if (stats.stun && !e.boss) e.stunLeft = Math.max(e.stunLeft ?? 0, stats.stun);
+    if (stats.dot) {
+      // Damage over time adds up: what is left of the last one plus this one, over the full time again.
+      const left = e.dot ? e.dot.dps * e.dot.left : 0;
+      const total = left + damage * stats.dot.share;
+      e.dot = { dps: total / stats.dot.time, left: stats.dot.time, kind: stats.dot.kind, tick: e.dot?.tick ?? 0.5, owed: e.dot?.owed ?? 0 };
+    }
+    if (stats.lifesteal && save.hp > 0) save.hp = Math.min(stats.maxHp, save.hp + damage * stats.lifesteal);
+  }
+
+  /** Burning, poison and bleeding tick twice a second; slows and stops wear off. */
+  function updateAfflictions(e, dt) {
+    if (e.slowLeft > 0) e.slowLeft -= dt;
+    if (e.stunLeft > 0) e.stunLeft -= dt;
+    if (!e.dot) return;
+    if (e.boss && !fight.active) {
+      e.dot = null;
+      return;
+    }
+    const step = Math.min(dt, e.dot.left);
+    e.dot.left -= dt;
+    e.dot.owed += e.dot.dps * step;
+    e.dot.tick -= dt;
+    if (e.dot.tick <= 0 || e.dot.left <= 0) {
+      e.dot.tick = 0.5;
+      const kind = e.dot.kind;
+      const owed = e.dot.owed;
+      e.dot.owed = 0;
+      if (e.dot.left <= 0) e.dot = null;
+      if (owed >= 0.5) hitEnemy(e, owed, kind);
+    }
   }
 
   /** Being hit wakes the enemy and the rest of its camp. */
@@ -779,6 +861,8 @@ export function mount({ root, store, leave }) {
 
   function defeat(e) {
     e.hp = 0;
+    e.dot = null;
+    e.slowLeft = e.stunLeft = 0;
     e.state = 'dead';
     e.dying = 0.0001;
     e.respawnIn = world.day ? Infinity : e.boss ? BOSS_RESPAWN : RESPAWN_TIME;
@@ -791,13 +875,25 @@ export function mount({ root, store, leave }) {
     sfx.coins();
     gainXp(Math.round(xpReward(e, e.level, save.level, e.boss) * share));
     if (stats.leech) save.hp = Math.min(stats.maxHp, save.hp + stats.maxHp * stats.leech); // perk: Bloodthirst
+    if (!e.summoned) gainMastery(masteryGain({ boss: e.boss, elite: Boolean(e.elite) }));
     if (e.boss) {
       if (world.day) dungeonCleared(e);
       else bossDefeated(e);
     } else if (!e.summoned) {
+      const tier = tierOf(world.loot ?? world.id, save.cycle);
       const drop = rollDrop(e.kindId, save.weapons, save.misses);
       save.misses = drop.misses;
-      if (drop.weapon) foundStaff(drop.weapon);
+      if (drop.weapon) foundWeapon(drop.weapon, tier);
+      else {
+        // A stronger copy of a weapon you have: lifts it to this world's tier.
+        const copy = rollTierDrop(tier, save.tiers, [save.equipped, save.second], save.misses.tier ?? 0, { elite: Boolean(e.elite) });
+        save.misses.tier = copy.misses;
+        if (copy.weapon) foundWeapon(copy.weapon, copy.tier);
+      }
+      if (e.elite) {
+        if (Math.random() < 0.25) gainShards(1, e);
+        if (Math.random() < 0.12) gainRune(rollRune(save.cycle), e);
+      }
       // An elite always leaves something, often rare or better.
       const item = e.elite
         ? Math.random() < 0.5
@@ -834,7 +930,14 @@ export function mount({ root, store, leave }) {
     drop.items.forEach((id, i) => dropLoot(id, e.x + (i - 0.5) * 1.6, e.z + 1));
     ui.boss(null);
     sfx.victory();
+    gainShards(3 + save.cycle, e);
+    gainRune(rollRune(save.cycle), e);
     const next = nextWorld(world.id);
+    // Its own weapon: a quarter of the time at first, likelier with every try.
+    const tier = tierOf(world.id, save.cycle);
+    const sig = rollSignature(world.id, tier, save.tiers, save.misses[`sig:${world.id}`] ?? 0);
+    save.misses[`sig:${world.id}`] = sig.misses;
+    if (sig.weapon) setTimeout(() => world && foundWeapon(sig.weapon, tier), first && next ? 4500 : 2200);
     if (first && next) {
       for (const g of world.gates) if (g.to === next.id) g.setOpen(true, gateLine(next.id));
       // Thornback opens the daily dungeon too, right away (its portal is in this clearing).
@@ -898,6 +1001,8 @@ export function mount({ root, store, leave }) {
     save.gold += loot.gold;
     pop(`+${loot.gold}`, chest.x, 1.8, chest.z, 'ar-pop--gold');
     dropLoot(loot.item, chest.x + Math.sin(chest.model.group.rotation.y) * 1.4, chest.z + Math.cos(chest.model.group.rotation.y) * 1.4);
+    if (Math.random() < 0.4) gainShards(1, chest);
+    if (Math.random() < 0.2) gainRune(rollRune(save.cycle), chest);
     showBanner('Treasure chest!');
     sfx.pickup(true);
     persist();
@@ -981,27 +1086,82 @@ export function mount({ root, store, leave }) {
     persist();
   }
 
-  function foundStaff(id) {
-    save.weapons[id] = 0;
+  /** A weapon found: new, or a stronger copy that lifts yours to its tier (upgrades, mastery and rune stay). */
+  function foundWeapon(id, tier) {
+    const w = WEAPONS[id];
+    const had = save.weapons[id] !== undefined;
+    if (had && (save.tiers[id] ?? 1) >= tier) return;
+    const before = save.tiers[id] ?? 1;
+    save.tiers[id] = tier;
+    if (!had) {
+      save.weapons[id] = 0;
+      if (!save.second && id !== save.equipped) save.second = id; // ready to switch to
+    }
+    refreshStats();
     persist();
-    showBanner(`Found: ${WEAPONS[id].name}`);
+    showBanner(had ? `${w.name}: tier ${tier}` : `Found: ${w.name}${w.signature ? ' (signature)' : ''}`);
     sfx.pickup(true);
+    const look = h('button', { class: 'ar-btn ar-btn--small', type: 'button', onclick: () => (ui.clearNotice(), openHero('staff', id)) }, 'Look');
+    if (had) {
+      showNotice(
+        h('span', { class: 'ar-notice__dot', style: { background: w.color } }),
+        h('span', null, `${w.name} is now tier ${tier}: +${Math.round((1.08 ** (tier - before) - 1) * 100)} % damage, upgrades up to +${upgradeCap(tier)}`),
+        look,
+      );
+      return;
+    }
     showNotice(
-      h('span', { class: 'ar-notice__dot', style: { background: WEAPONS[id].color } }),
-      h('span', null, `${WEAPONS[id].name} found`),
-      h(
-        'button',
-        {
-          class: 'ar-btn ar-btn--small ar-btn--primary',
-          type: 'button',
-          onclick: () => {
-            equipStaff(id);
-            ui.clearNotice();
-          },
-        },
-        'Equip',
-      ),
+      h('span', { class: 'ar-notice__dot', style: { background: w.color } }),
+      h('span', null, `${w.name} found (tier ${tier})`),
+      look,
+      save.equipped === id
+        ? null
+        : h(
+            'button',
+            {
+              class: 'ar-btn ar-btn--small ar-btn--primary',
+              type: 'button',
+              onclick: () => {
+                equipStaff(id);
+                ui.clearNotice();
+              },
+            },
+            'Equip',
+          ),
     );
+  }
+
+  /** Mastery of the weapon in hand; a new level says so, and mastery 3, 6 and 10 bring the skill. */
+  function gainMastery(points) {
+    const id = save.equipped;
+    const before = masteryLevel(save.mastery[id] ?? 0).level;
+    save.mastery[id] = (save.mastery[id] ?? 0) + points;
+    const after = masteryLevel(save.mastery[id]).level;
+    if (after === before) return;
+    refreshStats();
+    const rank = skillRank(after);
+    const unlocked = rank > skillRank(before);
+    const skill = skillOf(id, save.skills[id]);
+    setTimeout(() => showBanner(`${WEAPONS[id].name}: mastery ${after}`), 900);
+    if (unlocked)
+      showNotice(
+        h('span', { class: 'ar-notice__dot', style: { background: WEAPONS[id].color } }),
+        h('span', null, skill ? `${skill.name} grows to rank ${rank}` : `Mastery ${after}: choose a skill for the ${WEAPONS[id].name}`),
+        h('button', { class: 'ar-btn ar-btn--small ar-btn--primary', type: 'button', onclick: () => (ui.clearNotice(), openHero('staff', id)) }, skill ? 'Look' : 'Choose'),
+      );
+    persist();
+  }
+
+  function gainShards(n, at) {
+    save.shards += n;
+    pop(`+${n} star ${n === 1 ? 'shard' : 'shards'}`, at.x, 2.8, at.z, 'ar-pop--shard');
+    changed = true;
+  }
+
+  function gainRune(id, at) {
+    save.runes[id] = (save.runes[id] ?? 0) + 1;
+    pop(runeName(id), at.x, 3.3, at.z, 'ar-pop--rune');
+    changed = true;
   }
 
   const showNotice = (...children) => ui.notice(...children);
@@ -1098,6 +1258,8 @@ export function mount({ root, store, leave }) {
       if (e.summoned && e.dying > 0.4) removeEnemy(e);
       return;
     }
+    updateAfflictions(e, dt);
+    if (e.hp <= 0) return;
     if (e.boss && !fight.active) {
       // Waits in its ring until the hero steps in (see update()).
       e.hp = Math.min(e.maxHp, e.hp + e.maxHp * HOME_HEAL * dt);
@@ -1151,10 +1313,12 @@ export function mount({ root, store, leave }) {
       const keepAway = e.ranged ? e.ranged.range * 0.85 : 0;
       const stop = Math.max(reach, keepAway);
       e.rage = nextRage(e.rage, dt, d <= stop + 0.3);
-      if (e.busy > 0) {
-        // In the middle of a move (charging, dazed, casting): no walking.
+      const stunned = e.stunLeft > 0;
+      const slowed = e.slowLeft > 0 ? 1 - e.slowFactor : 1;
+      if (e.busy > 0 || stunned) {
+        // In the middle of a move (charging, dazed, casting) or stopped by a weapon: no walking.
       } else if (d > stop) {
-        step(e, me.x, me.z, Math.min(chaseSpeed(e.speed, e.boss ? 0 : e.rage) * dt, d - stop));
+        step(e, me.x, me.z, Math.min(chaseSpeed(e.speed, e.boss ? 0 : e.rage) * slowed * dt, d - stop));
         // The clearing is safe: enemies stop at its edge.
         const r = Math.hypot(e.x, e.z);
         const edge = world.safe + e.radius;
@@ -1166,7 +1330,7 @@ export function mount({ root, store, leave }) {
         e.hitIn = e.hitEvery;
         hurtPlayer(e.damage, e);
       }
-      if (e.ranged) {
+      if (e.ranged && !stunned) {
         e.shootIn -= dt;
         if (e.shootIn <= 0 && d < e.ranged.range + 1) {
           e.shootIn = e.ranged.every;
@@ -1258,6 +1422,10 @@ export function mount({ root, store, leave }) {
   let secondWindAt = -Infinity;
   function hurtPlayer(raw, from = null) {
     if (panel || loading) return;
+    if (stats.dodge && Math.random() < stats.dodge) {
+      pop('Dodged', save.player.x, 2.3, save.player.z, 'ar-pop--heal');
+      return;
+    }
     const damage = Math.max(1, Math.round(raw * (1 - stats.block) * (1 - stats.armour) * (world.twist === 'glass' ? 2 : 1))); // melee weapons block part of it; perk: Iron skin; dungeon twist: Glass cannon
     save.hp -= damage;
     if (from?.elite === 'vampiric' && from.hp > 0) from.hp = Math.min(from.maxHp, from.hp + damage * ELITE.leech);
@@ -1328,6 +1496,7 @@ export function mount({ root, store, leave }) {
     if (code === 'KeyI' || code === 'KeyH') return openHero(), true;
     if (code === 'KeyE' && ui.nearMerchant) return openShop(), true;
     if (code === 'KeyM') return openMap(), true;
+    if (code === 'KeyQ') return swapWeapons(), true;
     return false;
   }
 
@@ -1478,10 +1647,46 @@ export function mount({ root, store, leave }) {
         setLook,
         choosePerk: () => choosePerk(),
         look: () => currentLook(),
+        setSecond(id) {
+          if (save.weapons[id] === undefined || id === save.equipped) return;
+          save.second = id;
+          persist();
+        },
+        setSkill(id, skill) {
+          if (!skillOf(id, skill) || !skillRank(masteryLevel(save.mastery[id] ?? 0).level)) return;
+          save.skills[id] = skill;
+          refreshStats();
+          persist();
+        },
+        /** Put a rune from the bag into a weapon's socket (null: take it out); the old one goes back to the bag. */
+        socket(id, rune) {
+          if (save.weapons[id] === undefined || (rune && !save.runes[rune])) return;
+          const old = save.sockets[id];
+          if (old) save.runes[old] = (save.runes[old] ?? 0) + 1;
+          delete save.sockets[id];
+          if (rune) {
+            save.sockets[id] = rune;
+            save.runes[rune] -= 1;
+            if (!save.runes[rune]) delete save.runes[rune];
+          }
+          refreshStats();
+          persist();
+        },
+        combine(rune) {
+          const next = combineRunes(save.runes, rune);
+          if (!next) return false;
+          save.runes = next;
+          sfx.upgrade();
+          persist();
+          return true;
+        },
         upgrade(staff) {
-          const cost = save.weapons[staff] === undefined ? null : upgradeCost(save.weapons[staff]);
-          if (cost === null || save.gold < cost) return false;
+          const u = save.weapons[staff];
+          const cost = u === undefined ? null : upgradeCost(u, save.tiers[staff]);
+          const shards = u === undefined ? 0 : shardCost(u);
+          if (cost === null || save.gold < cost || save.shards < shards) return false;
           save.gold -= cost;
+          save.shards -= shards;
           save.weapons[staff] += 1;
           refreshStats();
           persist();
@@ -1514,6 +1719,8 @@ export function mount({ root, store, leave }) {
           if (save.weapons[id] !== undefined || save.gold < price) return false;
           save.gold -= price;
           save.weapons[id] = 0;
+          save.tiers[id] = tierOf('forest', save.cycle);
+          if (!save.second) save.second = id;
           sfx.coins();
           persist();
           updateHud();
@@ -1604,10 +1811,24 @@ export function mount({ root, store, leave }) {
   }
 
   function equipStaff(id) {
-    if (save.weapons[id] === undefined) return;
+    if (save.weapons[id] === undefined || id === save.equipped) return;
+    if (id === save.second) save.second = save.equipped; // the two in hand change places
     save.equipped = id;
     refreshStats();
     persist();
+  }
+
+  /** One tap: the second weapon in hand, the first one ready to switch back to. */
+  function swapWeapons() {
+    if (!save.second || save.weapons[save.second] === undefined) {
+      openHero('staff');
+      return;
+    }
+    [save.equipped, save.second] = [save.second, save.equipped];
+    refreshStats();
+    cooldown = Math.max(cooldown, SWAP_PAUSE);
+    sfx.swing();
+    changed = true;
   }
 
   /** A burst of light around the hero after an upgrade, in the staff's colour. */
@@ -1719,11 +1940,13 @@ export function mount({ root, store, leave }) {
       if (e.anim === 'sway') g.rotation.z = Math.sin(e.bob * 0.4) * 0.08;
     }
     // White flash when hit; a red glow that grows with anger.
-    const tint = e.flash > 0 ? 'flash' : e.rage > 0.15 ? 'rage' : null;
+    // Slowed, stopped, burning, poisoned or bleeding enemies glow in that colour.
+    const tint = e.flash > 0 ? 'flash' : e.stunLeft > 0 ? 'stun' : e.slowLeft > 0 ? 'slow' : e.dot ? e.dot.kind : e.rage > 0.15 ? 'rage' : null;
     for (const m of e.model.materials) {
       if (!m.emissive || (!tint && !m.userData.tinted)) continue;
       if (!m.userData.base) m.userData.base = { color: m.emissive.clone(), intensity: m.emissiveIntensity };
       if (tint === 'flash') m.emissive.setRGB(0.9, 0.9, 0.9);
+      else if (STATUS_TINT[tint]) m.emissive.setRGB(...STATUS_TINT[tint]);
       else if (tint === 'rage') m.emissive.setRGB(0.75 * e.rage, 0.05 * e.rage, 0);
       else m.emissive.copy(m.userData.base.color);
       m.emissiveIntensity = tint ? 1 : m.userData.base.intensity;
@@ -1839,10 +2062,13 @@ export function mount({ root, store, leave }) {
   }
 
   function showWeapon() {
+    const w = WEAPONS[save.equipped];
     const upgrade = save.weapons[save.equipped];
-    ui.weapon(`${WEAPONS[save.equipped].name}${upgrade ? ` +${upgrade}` : ''}`, WEAPONS[save.equipped].color);
+    ui.weapon(`${w.name}${upgrade ? ` +${upgrade}` : ''}`, w.color);
+    const second = save.second && WEAPONS[save.second];
+    ui.second(second ? { name: second.name, colour: second.color } : null);
     if (shownWeapon !== save.equipped) {
-      player.setWeapon(save.equipped, WEAPONS[save.equipped].color);
+      player.setWeapon(w.model, w.color);
       shownWeapon = save.equipped;
     }
   }

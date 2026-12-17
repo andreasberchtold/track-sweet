@@ -194,7 +194,7 @@ def main():
             shot(page, "2-looks")
             assert hero.bounding_box()["height"] == height, "the Hero screen changed its height"
             hero.get_by_role("tab", name="Stats").click()
-            expect(hero.get_by_text("Damage per second")).to_be_visible()
+            expect(hero.get_by_text("One enemy, damage per second")).to_be_visible()
             assert hero.bounding_box()["height"] == height, "the Hero screen changed its height"
             expect(hero.locator(".ar-slot")).to_have_count(0)
             hero.get_by_role("tab", name="Equipment").click()
@@ -474,6 +474,59 @@ def main():
             expect(page.locator(".ar-bossbar")).to_be_hidden()
             page.wait_for_timeout(500)
             shot(page, "7-ngplus")
+
+            # 11c. Weapons grow: a second weapon one tap away, mastery and a skill,
+            # runes, and upgrades past +10 at a higher tier.
+            assert page.evaluate(f"{GAME}.save.tiers.ember") == 1  # from before tiers: the forest of round 0
+            page.evaluate(f"(() => {{ const s = {GAME}.save; Object.assign(s.weapons, {{ frost: 0, spear: 0, daggers: 0, flail: 0, reaper: 0 }}); Object.assign(s.tiers, {{ frost: 6, spear: 6, daggers: 6, flail: 6, reaper: 6 }}); s.second = 'frost'; s.mastery.ember = 299; s.runes = {{ fire1: 3 }}; s.shards = 1; s.gold = 1e9; {GAME}.refresh(); }})()")
+            # Every new weapon shape can be held.
+            for wid in ["spear", "daggers", "flail", "reaper", "ember"]:
+                page.evaluate(f"(() => {{ {GAME}.save.equipped = '{wid}'; {GAME}.refresh(); }})()")
+                page.wait_for_timeout(150)
+            swap = page.locator(".ar-swap")
+            expect(swap).to_have_attribute("aria-label", "Switch to Frost staff")
+            swap.click()
+            assert page.evaluate(f"[{GAME}.save.equipped, {GAME}.save.second]") == ["frost", "ember"]
+            expect(page.locator(".ar-weaponpill")).to_contain_text("Frost staff")
+            expect(swap).to_have_attribute("aria-label", "Switch to Ember staff")
+            # The frost staff slows what it hits.
+            me = page.evaluate(f"{GAME}.save.player")
+            target = page.evaluate(f"{GAME}.spawn('slime', {me['x'] + 5}, {me['z']}, 75, false)")
+            wait_until(page, f"{GAME}.enemies.find((e) => e.id === '{target}').slowLeft > 0", 10000)
+            shot(page, "7b-frost")
+            # Q switches back; a kill with the ember staff reaches mastery 3: a skill to choose.
+            page.keyboard.press("KeyQ")
+            assert page.evaluate(f"{GAME}.save.equipped") == "ember"
+            page.evaluate(f"(() => {{ const e = {GAME}.enemies.find((x) => x.id === '{target}'); e.hp = 1; }})()")
+            wait_until(page, f"{GAME}.save.mastery.ember >= 300", 10000)
+            notice = page.locator(".ar-notice")
+            expect(notice).to_contain_text("Mastery 3: choose a skill for the Ember staff")
+            notice.get_by_role("button", name="Choose").click()
+            hero = page.get_by_role("dialog", name="Hero")
+            expect(hero.locator(".ar-forge__name")).to_have_text("Ember staff")
+            hero.get_by_role("radio", name="Wildfire").click()
+            expect(hero.get_by_role("radio", name="Wildfire")).to_have_attribute("aria-checked", "true")
+            assert page.evaluate(f"[{GAME}.save.skills.ember, {GAME}.stats.dot.kind]") == ["wildfire", "burn"]
+            # Three fire runes make a better one, which goes into the socket.
+            hero.get_by_role("button", name="Combine three Fire rune I into one better rune").click()
+            hero.get_by_role("button", name="Put Fire rune II into the Ember staff").click()
+            assert page.evaluate(f"[{GAME}.save.sockets.ember, Object.keys({GAME}.save.runes).length]") == ["fire2", 0]
+            expect(hero.locator(".ar-runes__socket")).to_contain_text("Fire rune II")
+            # +10 is the limit at tier 1; a higher tier goes further, with star shards.
+            expect(hero.locator(".ar-forge__step")).to_have_text("Fully upgraded: +10")
+            hero.get_by_role("button", name="Close").click()
+            page.evaluate(f"{GAME}.save.tiers.ember = 6")
+            page.get_by_role("button", name="Hero").click()
+            hero = page.get_by_role("dialog", name="Hero")
+            hero.get_by_role("tab", name="Equipment").click()  # the screen remembers the last tab (Stats, for the perks)
+            hero.locator(".ar-slot").first.click()
+            expect(hero.locator(".ar-forge__tier")).to_contain_text("Tier 6")
+            hero.get_by_role("button", name="Upgrade to +11").click()
+            assert page.evaluate(f"[{GAME}.save.weapons.ember, {GAME}.save.shards]") == [11, 0]
+            expect(hero.get_by_role("button", name="Upgrade to +12")).to_have_count(0)  # the limit at tier 6 is +11
+            expect(hero.locator(".ar-wrow", has_text="Frost staff")).to_contain_text("Tier 6")
+            shot(page, "7c-weapons")
+            hero.get_by_role("button", name="Close").click()
 
             # 12. A version 1 savegame still loads (from before worlds and gear).
             dialog = load_file(page, {"game": "arena", "version": 1, "save": {"version": 1, "level": 6, "gold": 40, "player": {"x": 15, "z": 3}, "weapons": {"spark": 2, "twin": 0}, "equipped": "twin"}})

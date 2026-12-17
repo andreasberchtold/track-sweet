@@ -677,12 +677,31 @@ body.gm-fullscreen .pa-toasts {
   background: #b3a4ff;
 }
 
-.ar-weaponpill {
+.ar-weaponrow {
   position: absolute;
   left: calc(10px + env(safe-area-inset-left));
   bottom: calc(10px + env(safe-area-inset-bottom));
+  display: flex;
+  gap: 6px;
+  max-width: calc(100% - 20px);
+}
+
+.ar-weaponpill {
   font-size: 0.85rem;
   height: 36px;
+  min-width: 0;
+}
+
+.ar-swap {
+  flex: none;
+  height: 36px;
+  gap: 6px;
+  padding: 0 12px;
+  font-size: 1rem;
+}
+
+.ar-swap__arrows {
+  font-weight: 800;
 }
 
 .ar-weaponpill__dot {
@@ -2293,6 +2312,254 @@ body.gm-fullscreen .pa-toasts {
   font-size: 1.1rem;
 }
 
+/* ---- Weapons: tiers, mastery, skills, runes, the second weapon ---- */
+
+.ar-weaponrow {
+  pointer-events: none;
+}
+
+.ar-pop--dot {
+  font-size: 0.85rem;
+  opacity: 0.9;
+}
+
+.ar-pop--burn {
+  color: #ffa25a;
+}
+
+.ar-pop--poison {
+  color: #a8f06a;
+}
+
+.ar-pop--bleed {
+  color: #ff6b7d;
+}
+
+.ar-pop--shard {
+  color: #bfe6ff;
+  font-size: 0.95rem;
+}
+
+.ar-pop--rune {
+  color: #e7c9ff;
+  font-size: 0.95rem;
+}
+
+.ar-forge__tier {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font: 700 0.78rem/1 var(--font-body);
+  color: var(--staff);
+}
+
+.ar-forge__sig,
+.ar-forge__type {
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: rgb(var(--ar-tint) / 0.08);
+  color: var(--ar-ink-2);
+}
+
+.ar-forge__sig {
+  background: rgb(255 179 90 / 0.18);
+  color: #ffcf8f;
+}
+
+.ar-pip.is-star:not(.is-on) {
+  background: rgb(191 230 255 / 0.18);
+}
+
+.ar-pip.is-star.is-on {
+  background: linear-gradient(90deg, var(--staff), #bfe6ff);
+}
+
+.ar-mastery,
+.ar-runes {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--ar-line);
+  border-radius: 16px;
+  background: rgb(var(--ar-tint) / 0.03);
+}
+
+.ar-mastery > *,
+.ar-runes > * {
+  min-width: 0;
+  margin: 0;
+}
+
+.ar-mastery__head {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.ar-mastery__level {
+  font: 800 1rem/1 var(--font-display);
+  color: var(--staff);
+}
+
+.ar-mastery__bar {
+  height: 8px;
+  border-radius: 4px;
+  background: rgb(var(--ar-tint) / 0.1);
+  overflow: hidden;
+}
+
+.ar-mastery__bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--staff);
+}
+
+.ar-mastery__bonus {
+  font: 700 0.85rem/1 var(--font-display);
+  color: var(--ar-good);
+}
+
+.ar-mastery__second {
+  color: var(--staff);
+}
+
+.ar-skills {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.ar-skill {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 10px;
+  border: 1px solid var(--ar-line);
+  border-radius: 12px;
+  background: rgb(var(--ar-tint) / 0.04);
+  color: var(--ar-ink);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ar-skill:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.ar-skill.is-on {
+  border-color: var(--staff);
+  background: color-mix(in srgb, var(--staff) 16%, transparent);
+  box-shadow: inset 0 0 0 1px var(--staff);
+}
+
+.ar-skill:focus-visible {
+  outline: 2px solid var(--ar-magic);
+  outline-offset: 2px;
+}
+
+.ar-skill__name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  font-weight: 800;
+}
+
+.ar-skill__rank {
+  font-size: 0.72rem;
+  color: var(--staff);
+}
+
+.ar-skill__text {
+  font-size: 0.8rem;
+  color: var(--ar-ink-2);
+}
+
+.ar-runes__socket,
+.ar-rune {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ar-runes__shards {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  font: 800 0.9rem/1 var(--font-display);
+  color: #bfe6ff;
+}
+
+.ar-runes__bag {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.ar-rune {
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgb(var(--ar-tint) / 0.04);
+}
+
+.ar-rune__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+}
+
+.ar-rune__name {
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+.ar-rune .ar-btn {
+  flex: none;
+}
+
+.ar-wnums {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 2px;
+  font-size: 0.78rem;
+  color: var(--ar-ink-2);
+}
+
+.ar-wnum {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.ar-wnum strong {
+  color: var(--ar-ink);
+  font-family: var(--font-display);
+}
+
+.ar-wnum.is-best strong,
+.ar-wnum__star {
+  color: var(--ar-gold);
+}
+
+.ar-wnum--tier {
+  font-weight: 700;
+}
+
+@media (max-width: 380px) {
+  .ar-skills {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ---- Daily dungeon ---- */
 
 .ar-timer {
@@ -2364,6 +2631,19 @@ body.gm-fullscreen .pa-toasts {
 
 :root[data-theme='light'] .ar-herobtn__badge {
   box-shadow: 0 0 0 2px #ffffff;
+}
+
+/* Weapon colours on light panels: the same darkening. */
+:root[data-theme='light'] .ar-root :is(.ar-forge__tier, .ar-mastery__level, .ar-skill__rank, .ar-mastery__second, .ar-forge__level) {
+  filter: brightness(0.6) saturate(1.5);
+}
+
+:root[data-theme='light'] .ar-runes__shards {
+  color: #2f6f9a;
+}
+
+:root[data-theme='light'] .ar-forge__sig {
+  color: #9a5b00;
 }
 
 /* ---- Sudoku ---------------------------------------------------------------- */
