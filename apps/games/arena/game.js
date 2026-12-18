@@ -79,6 +79,7 @@ const ACTIVE_WITHIN = 40; // enemies further away are not updated or drawn
 const PICKUP_RADIUS = 1.6;
 const MAGNET_RADIUS = 4;
 const STATUS_TINT = { stun: [0.55, 0.5, 0.1], slow: [0.12, 0.3, 0.7], burn: [0.6, 0.22, 0], poison: [0.2, 0.5, 0.08], bleed: [0.55, 0.02, 0.06] };
+const NG_PLUS = 'ngplus'; // the gate behind the last boss: not a world
 const SWAP_PAUSE = 0.25; // seconds before the first attack with the other weapon
 
 export function mount({ root, store, leave }) {
@@ -173,6 +174,7 @@ export function mount({ root, store, leave }) {
   let sinceSave = 0;
   let changed = false;
   let celebrateOnClose = null;
+  let offerAfterPanel = false; // the New Game+ question waits for another screen to close
   let panelCleanup = null; // frees what a screen holds (the merchant's 3D figure)
   let swingT = 0; // time left of the current melee swing
   let shownWeapon = null;
@@ -452,6 +454,10 @@ export function mount({ root, store, leave }) {
     if (next) {
       const gate = layoutFor(id).gate;
       add({ x: gate.x, z: gate.z, facing: Math.atan2(gate.x, gate.z), to: next.id, colour: next.color, title: next.name, line: gateLine(next.id), open: isUnlocked(next.id, save.bosses) });
+    } else if (save.cycle < MAX_CYCLE) {
+      // Behind the last boss: the way into the next New Game+ round.
+      const gate = layoutFor(id).gate;
+      add({ x: gate.x, z: gate.z, facing: Math.atan2(gate.x, gate.z), to: NG_PLUS, colour: '#ffd35a', title: `New Game+ ${save.cycle + 1}`, line: save.bosses[id] ? `Enemies ${45 * (save.cycle + 1)} levels stronger` : `Defeat ${worldInfo(id).boss.replace(/^The /, 'the ')} to open`, open: Boolean(save.bosses[id]) });
     }
     if (id === 'forest') {
       for (const g of forestGates()) {
@@ -490,7 +496,16 @@ export function mount({ root, store, leave }) {
   function checkGates() {
     for (const gate of world.gates) {
       if (!gate.open) continue;
-      if (Math.hypot(save.player.x - gate.x, save.player.z - gate.z) < 0.95) {
+      const d = Math.hypot(save.player.x - gate.x, save.player.z - gate.z);
+      if (gate.to === NG_PLUS) {
+        // Asks first; asks again only after stepping out and back in.
+        if (d < 0.95 && gate.armed !== false) {
+          gate.armed = false;
+          offerNewGamePlus();
+        } else if (d > 2.5) gate.armed = true;
+        continue;
+      }
+      if (d < 0.95) {
         sfx.portal();
         loadWorld(gate.to, arrivalIn(gate.to, world.id));
         return;
@@ -961,14 +976,23 @@ export function mount({ root, store, leave }) {
       setTimeout(() => showNotice(h('span', null, dungeonNow ? `The gate to the ${next.name} is open, and so is the portal to the daily dungeon, south of the clearing.` : `The gate to the ${next.name} is open.`)), 1800);
     } else {
       showBanner(`${e.name} defeated!`);
-      if (first && !next && save.cycle < MAX_CYCLE) setTimeout(() => offerNewGamePlus(), 2600);
+      if (!next && save.cycle < MAX_CYCLE) {
+        for (const g of world.gates) if (g.to === NG_PLUS) g.setOpen(true, `Enemies ${45 * (save.cycle + 1)} levels stronger`);
+        if (first) setTimeout(() => offerNewGamePlus(), 2600);
+      }
     }
     persist();
   }
 
   /** After the last boss: the same worlds again, with stronger enemies and stronger loot. */
   function offerNewGamePlus() {
-    if (panel || !openPanel('ngplus')) return;
+    if (!world) return;
+    if (panel) {
+      // Another screen is open (a perk to choose after the boss's experience): ask once it closes.
+      offerAfterPanel = true;
+      return;
+    }
+    if (!openPanel('ngplus')) return;
     const round = save.cycle + 1;
     mountNodes(
       overlay,
@@ -1537,6 +1561,10 @@ export function mount({ root, store, leave }) {
     if (celebrateOnClose) {
       celebrate(celebrateOnClose);
       celebrateOnClose = null;
+    }
+    if (offerAfterPanel) {
+      offerAfterPanel = false;
+      setTimeout(() => offerNewGamePlus(), 500);
     }
   }
 
@@ -2172,6 +2200,9 @@ export function mount({ root, store, leave }) {
     },
     get dungeonGate() {
       return world?.gates.find((g) => g.to === DUNGEON_ID) ?? null;
+    },
+    get gates() {
+      return world?.gates.map((g) => ({ to: g.to, open: g.open, x: g.x, z: g.z })) ?? [];
     },
     get zoom() {
       return zoom;

@@ -543,6 +543,22 @@ def main():
             shot(page, "7c-weapons")
             hero.get_by_role("button", name="Close").click()
 
+            # 11d. Behind the last boss, once beaten: a portal into the next New Game+ round.
+            dialog = load_file(page, {"game": "arena", "version": 5, "save": {"version": 5, "level": 160, "cycle": 3, "world": "volcano", "player": {"x": 0, "z": 0}, "weapons": {"spark": 0}, "equipped": "spark", "bosses": {"forest": 1, "desert": 1, "frozen": 1, "swamp": 1, "volcano": 1}}})
+            dialog.get_by_role("button", name="Close").click()
+            ready(page)
+            portal = page.evaluate(f"{GAME}.gates.find((g) => g.to === 'ngplus')")
+            assert portal and portal["open"], portal
+            put(page, portal["x"], portal["z"])
+            page.keyboard.down("KeyW")  # gates are checked while walking
+            page.wait_for_timeout(150)
+            page.keyboard.up("KeyW")
+            ng = page.get_by_role("dialog", name="New Game+")
+            expect(ng).to_contain_text("Start New Game+ 4")
+            ng.get_by_role("button", name="Not yet").click()
+            page.wait_for_timeout(600)
+            expect(page.get_by_role("dialog", name="New Game+")).to_have_count(0)  # no asking again while standing in it
+
             # 12. A version 1 savegame still loads (from before worlds and gear).
             dialog = load_file(page, {"game": "arena", "version": 1, "save": {"version": 1, "level": 6, "gold": 40, "player": {"x": 15, "z": 3}, "weapons": {"spark": 2, "twin": 0}, "equipped": "twin"}})
             expect(dialog.get_by_role("status")).to_contain_text("level 6 in the Whispering Forest")

@@ -493,7 +493,9 @@ world boss's, since it can be fought on every run. Falling or leaving
 ends the run; what you found is kept.
 
 New Game+: after beating the last boss, start the same five worlds again
-(offered right away, or later in the settings). Every enemy and boss is
+(offered right away, through the portal that opens behind the Magma Lord,
+or in the settings; if another screen is open when the boss falls, such
+as a perk to choose, the question waits until it closes). Every enemy and boss is
 45 levels stronger per round, their gear is stronger ("NG+1", stats ×1.8,
 more each round), and bosses and chests come back. Level, gold, weapons
 and equipment are kept.
