@@ -2270,15 +2270,6 @@ body.gm-fullscreen .pa-toasts {
   animation: ar-badge 1.2s ease-in-out infinite;
 }
 
-.ar-perk__status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.8rem;
-  font-weight: 700;
-  color: var(--ar-gold);
-}
-
 .ar-perk__max {
   display: block;
   font-size: 0.72rem;

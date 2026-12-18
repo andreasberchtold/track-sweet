@@ -446,10 +446,10 @@ def main():
             expect(perks.locator(".ar-perk")).to_have_count(2)  # only the two not yet complete
             assert sorted(perks.locator(".ar-perk__name").all_inner_texts()) == ["Might", "Quick hands"]
             might = perks.locator(".ar-perk", has_text="Might")
-            expect(might).to_contain_text("Rank 3 of 3: the last")
-            expect(might).to_contain_text("Then: +24 % damage")
+            expect(might.get_by_role("img", name="Rank 3 of 3")).to_be_visible()
+            expect(might.locator(".ar-perk__text")).to_have_text("+24 % damage")
             expect(might).to_contain_text("Now: +16 % damage")
-            expect(perks.locator(".ar-perk", has_text="Quick hands")).to_contain_text("New")
+            expect(perks.locator(".ar-perk", has_text="Quick hands").get_by_role("img", name="Rank 1 of 3")).to_be_visible()
             shot(page, "8b-perks-last")
             might.click()
             expect(page.get_by_role("dialog", name="Choose a perk").locator(".ar-perk")).to_have_count(1)  # Might is complete now
