@@ -11,7 +11,7 @@ import { h, mount } from '../../../core/dom.js';
 import { formatTime, xpToNext } from './logic.js';
 import { groupDps, heroStats, short, singleDps, upgradePreview, weaponNumbers, weaponState, weaponSummary } from './stats.js';
 import { RARITIES, RARITY_ORDER, SLOTS, SLOT_NAMES, STATS, compareItem, describeStats, item as getItem } from './gear.js';
-import { MAX_GRADE, MAX_MASTERY, RUNES, SKILLS, SKILL_AT, WEAPONS, WEAPON_ORDER, masteryLevel, parseRune, runeName, runeText, shardCost, skillRank, upgradeCap, upgradeCost } from './weapons.js';
+import { CATCH_UP, MAX_GRADE, bestOther, MAX_MASTERY, RUNES, SKILLS, SKILL_AT, WEAPONS, WEAPON_ORDER, masteryLevel, parseRune, runeName, runeText, shardCost, skillRank, upgradeCap, upgradeCost } from './weapons.js';
 import { WORLDS, worldInfo } from './worlds/index.js';
 import { lookColour, slotIcon } from './icons.js';
 import { panelHead, tabs } from './ui.js';
@@ -19,7 +19,7 @@ import { heroFigure, keepScroll, looksChooser, splitLooks } from './looks.js';
 import { MAX_RANK, PERKS, PERK_EVERY, perkText, perksPending } from './perks.js';
 
 const NAMES = { ...SLOT_NAMES, staff: 'Weapon' };
-const fmt = (v) => (typeof v === 'number' ? short(v) : String(v)); // big numbers short: 12.4k, 3.1M
+const fmt = (v) => (typeof v === 'number' ? short(v) : String(v)); // big numbers short: 12.4K, 3.1M
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 let lastTab = 'gear'; // remembered while the page is open
 
@@ -42,7 +42,7 @@ export function renderHeroSheet(container, ctx) {
     const sameView = draw.view === `${tab}:${slot}`;
     const restore = keepScroll(container);
     draw.view = `${tab}:${slot}`;
-    const xp = `${Math.floor(save.xp)} / ${xpToNext(save.level)}`;
+    const xp = `${short(Math.floor(save.xp))} / ${short(xpToNext(save.level))}`;
     mount(
       container,
       h(
@@ -353,8 +353,9 @@ export function renderHeroSheet(container, ctx) {
     const u = st.upgrade;
     const cap = upgradeCap(st.tier);
     const rows = upgradePreview(save, id);
-    const cost = upgradeCost(u, st.tier);
-    const shards = shardCost(u);
+    const best = bestOther(save.weapons, id);
+    const cost = upgradeCost(u, st.tier, best);
+    const shards = shardCost(u, best);
     const card = h(
       'section',
       { class: 'ar-forge', style: { '--staff': w.color }, 'aria-label': `Upgrade ${w.name}` },
@@ -425,10 +426,11 @@ export function renderHeroSheet(container, ctx) {
           },
         },
         h('span', { class: 'ar-gold__coin' }),
-        goldShort > 0 ? `+${u + 1} costs ${cost} gold${shardText} (${goldShort} more gold)` : shardsShort > 0 ? `+${u + 1} needs ${shards} star ${shards === 1 ? 'shard' : 'shards'} (you have ${save.shards})` : `Upgrade to +${u + 1} for ${cost} gold${shardText}`,
+        goldShort > 0 ? `+${u + 1} costs ${short(cost)} gold${shardText} (${short(goldShort)} more gold)` : shardsShort > 0 ? `+${u + 1} needs ${shards} star ${shards === 1 ? 'shard' : 'shards'} (you have ${save.shards})` : `Upgrade to +${u + 1} for ${short(cost)} gold${shardText}`,
       ),
     );
-    if (u === 9 || (u >= 10 && shards)) card.append(h('p', { class: 'ar-panel__note' }, `Past +10 each step also needs star shards (from elites, bosses, chests and the daily dungeon). This tier goes up to +${cap}.`));
+    if (u < best) card.append(h('p', { class: 'ar-panel__note ar-forge__catchup' }, `Catching up: steps up to +${best} (your best other weapon) cost ${Math.round(CATCH_UP * 100)} % of the price.`));
+        if (u === 9 || (u >= 10 && shards)) card.append(h('p', { class: 'ar-panel__note' }, `Past +10 each step also needs star shards (from elites, bosses, chests and the daily dungeon). This tier goes up to +${cap}.`));
     return card;
   }
 
@@ -462,9 +464,9 @@ export function renderHeroSheet(container, ctx) {
     }
     const gold = container.querySelector('.ar-goldvalue');
     if (gold) {
-      gold.dataset.from = String(goldFrom);
+      gold.dataset.from = short(goldFrom);
       gold.dataset.to = gold.textContent;
-      rolling.push(gold);
+      if (gold.dataset.from.replace(/[\d.]+/, '') === gold.textContent.replace(/[\d.]+/, '')) rolling.push(gold); // the same unit: roll
     }
     if (reduceMotion()) return;
     card.classList.add('is-upgraded');
@@ -569,7 +571,7 @@ export function renderHeroSheet(container, ctx) {
       { class: 'ar-hero__stats' },
       group(
         `Fighting with the ${w.name}`,
-        row('Damage per hit', s.hit, s.bonus.power),
+        row('Damage per hit', short(s.hit), s.bonus.power),
         row('Attacks per second', s.attacksPerSecond.toFixed(2), s.bonus.haste),
         row('One enemy, damage per second', short(singleDps(s))),
         row('Groups, damage per second', short(groupDps(s))),
@@ -577,11 +579,11 @@ export function renderHeroSheet(container, ctx) {
         s.targets > 1 && row(s.melee ? 'Enemies per swing' : 'Enemies at once', s.targets),
         s.block > 0 && row('Damage blocked', `${Math.round(s.block * 100)} %`),
       ),
-      group('Staying alive', row('Health', s.maxHp, s.bonus.health), row('Health back per second', s.regen.toFixed(1), s.bonus.regen), row('Move speed', `${s.speed.toFixed(1)} m/s`, s.bonus.speed), row('Luck (gold and drops)', `+${s.luck} %`)),
+      group('Staying alive', row('Health', short(s.maxHp), s.bonus.health), row('Health back per second', s.regen < 1e4 ? s.regen.toFixed(1) : short(s.regen), s.bonus.regen), row('Move speed', `${s.speed.toFixed(1)} m/s`, s.bonus.speed), row('Luck (gold and drops)', `+${s.luck} %`)),
       perksGroup(),
       group(
         'Progress',
-        row('Enemies defeated', save.kills),
+        row('Enemies defeated', short(save.kills)),
         row('Bosses defeated', bossesBeaten.length ? bossesBeaten.join(', ') : 'none yet'),
         row('Items found', `${save.items.length}`),
         row('Weapons found', `${Object.keys(save.weapons).length} of ${WEAPON_ORDER.length}`),

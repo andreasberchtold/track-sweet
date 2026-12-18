@@ -5,6 +5,9 @@
 // How a weapon grows (pure rules here; combat in game.js, numbers in stats.js):
 //   Upgrade   gold, +15 % damage per step. Up to +10 at first; a higher tier
 //             raises the limit, and steps past +10 also need star shards.
+//             Catching up is cheap: steps up to the level of your best other
+//             weapon cost a quarter (and half the shards), so switching to a
+//             new weapon does not throw away what you invested.
 //   Tier      every world (and every New Game+ round) drops stronger copies
 //             of the weapons: a copy of a higher tier lifts yours to it and
 //             keeps its upgrades, mastery and rune. +8 % damage per tier.
@@ -65,14 +68,31 @@ export const tierPower = (tier = 1) => 1.08 ** (Math.max(1, tier) - 1);
 /** How far a weapon of a tier can be upgraded: +10, one more every three tiers. */
 export const upgradeCap = (tier = 1) => MAX_UPGRADE + Math.floor((Math.max(1, tier) - 1) / 3);
 
-/** Gold for the next upgrade, or null at the limit. Higher tiers cost more. */
-export function upgradeCost(upgrade, tier = 1) {
-  if (upgrade >= upgradeCap(tier)) return null;
-  return Math.round(20 * (upgrade + 1) ** 2.1 * (1 + 0.5 * (Math.max(1, tier) - 1)));
+/** The share of the price while catching up to your best other weapon. */
+export const CATCH_UP = 0.25;
+
+/** The highest upgrade among your other weapons (what a weapon can catch up to cheaply). */
+export function bestOther(weapons, id) {
+  return Math.max(0, ...Object.entries(weapons).filter(([w]) => w !== id).map(([, u]) => u));
 }
 
-/** Star shards for the next upgrade: none up to +10, then 1, 2, 3, ... */
-export const shardCost = (upgrade) => Math.max(0, upgrade - (MAX_UPGRADE - 1));
+/**
+ * Gold for the next upgrade, or null at the limit. A higher tier costs more,
+ * about as much more as enemies of that tier give; a step below `best` (your
+ * best other weapon's level) costs a quarter. Fully upgrading a first weapon
+ * takes some 350 kills of its tier, every further one about 90.
+ */
+export function upgradeCost(upgrade, tier = 1, best = 0) {
+  if (upgrade >= upgradeCap(tier)) return null;
+  const full = 8 * (upgrade + 1) ** 2.1 * (1 + 0.8 * (Math.max(1, tier) - 1));
+  return Math.max(1, Math.round(upgrade < best ? full * CATCH_UP : full));
+}
+
+/** Star shards for the next upgrade: none up to +10, then 1, 2, 3, ...; half (rounded up) while catching up. */
+export function shardCost(upgrade, best = 0) {
+  const n = Math.max(0, upgrade - (MAX_UPGRADE - 1));
+  return upgrade < best ? Math.ceil(n / 2) : n;
+}
 
 // ---- mastery -------------------------------------------------------------------
 

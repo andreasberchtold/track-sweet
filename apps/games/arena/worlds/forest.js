@@ -30,7 +30,8 @@ export const boss = {
   height: 3.6,
   anim: 'trot',
   model: () => thornback(),
-  kit: { moves: [{ type: 'charge', phase: 1 }, { type: 'slam', phase: 1 }, { type: 'summon', phase: 2, count: 2 }, { type: 'nova', phase: 3 }], summon: 'slime', pool: null },
+  // Charges a lot: lure it into a stump. Thorns burst from the ground around it.
+  kit: { moves: [{ type: 'charge', phase: 1 }, { type: 'slam', phase: 1 }, { type: 'thorns', phase: 1, count: 3 }, { type: 'summon', phase: 2, count: 2 }, { type: 'charge', phase: 2 }, { type: 'nova', phase: 3 }, { type: 'thorns', phase: 3, count: 5 }], summon: 'slime', pool: null },
 };
 
 export function build(scene, layout) {

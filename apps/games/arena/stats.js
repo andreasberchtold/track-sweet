@@ -98,20 +98,7 @@ export function groupDps(s) {
   return averageHit(s) * hits * s.attacksPerSecond;
 }
 
-/** Big numbers short: 950, 12.4k, 3.1M. */
-export function short(n) {
-  const x = Math.round(n);
-  if (x < 1e4) return String(x);
-  for (const [v, unit] of [
-    [1e12, 'T'],
-    [1e9, 'B'],
-    [1e6, 'M'],
-    [1e3, 'k'],
-  ]) {
-    if (x >= v) return `${(x / v).toFixed(x / v < 100 ? 1 : 0).replace(/\.0$/, '')}${unit}`;
-  }
-  return String(x);
-}
+export { short } from './format.js';
 
 const pct = (x) => `${Math.round(x * 100)} %`;
 

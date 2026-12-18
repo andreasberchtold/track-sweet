@@ -27,7 +27,7 @@ import {
   xpReward,
   xpToNext,
 } from '../apps/games/arena/logic.js';
-import { MAX_UPGRADE, SKILLS, WEAPONS, WEAPON_ORDER, combineRunes, isMelee, masteryLevel, parseRune, rollDrop, rollRune, rollSignature, rollTierDrop, runeName, shardCost, signatureOf, skillRank, tierOf, tierPower, upgradeCap, upgradeCost, weaponEffect } from '../apps/games/arena/weapons.js';
+import { MAX_UPGRADE, SKILLS, bestOther, WEAPONS, WEAPON_ORDER, combineRunes, isMelee, masteryLevel, parseRune, rollDrop, rollRune, rollSignature, rollTierDrop, runeName, shardCost, signatureOf, skillRank, tierOf, tierPower, upgradeCap, upgradeCost, weaponEffect } from '../apps/games/arena/weapons.js';
 import { ITEMS, MAX_CYCLE, RARITY_ORDER, SLOTS, bossLegendary, chestLoot, compareItem, gearBonus, inCycle, item, price, rollBossDrop, rollEnemyDrop, sellValue, shopStock } from '../apps/games/arena/gear.js';
 import { groupDps, heroStats, short, singleDps, upgradePreview, weaponSummary } from '../apps/games/arena/stats.js';
 import { WORLDS, campAvoid, forestGates, isUnlocked, layoutFor, nextWorld, unlockedWorlds, worldZones } from '../apps/games/arena/worlds/index.js';
@@ -108,7 +108,7 @@ test('staffs: up to +10, specials improve on some steps', () => {
   assert.deepEqual([0, 2, 3, 6, 9, 10].map((u) => weaponEffect('storm', u).chains), [2, 2, 3, 4, 5, 5]);
   assert.ok(weaponEffect('ember', 10).splash.radius > weaponEffect('ember', 0).splash.radius);
   assert.ok(Math.abs(weaponEffect('spark', 10).damage - 2.5) < 1e-9);
-  assert.deepEqual([0, 1, 9, 10].map((u) => upgradeCost(u)), [20, 86, 2518, null]);
+  assert.deepEqual([0, 1, 9, 10].map((u) => upgradeCost(u)), [8, 34, 1007, null]);
   assert.equal(rollDrop('boar', { spark: 0 }, {}, () => 0.05).weapon, 'twin');
 });
 
@@ -484,7 +484,11 @@ test('weapons: every one has a role, a home and a model; roles differ in what th
   }
   assert.match(all.daggers.safety, /dodges/);
   assert.equal(short(950), '950');
-  assert.equal(short(12400), '12.4k');
+  assert.equal(short(12400), '12.4K');
+  assert.equal(short(9999), '9999');
+  assert.equal(short(250_000), '250K');
+  assert.equal(short(7_000_000_000), '7B');
+  assert.equal(short(999_989_277), '1B'); // not 1000M
   assert.equal(short(3_100_000), '3.1M');
 });
 
@@ -494,7 +498,17 @@ test('weapons: tiers, a higher limit, star shards and mastery', () => {
   assert.ok(Math.abs(tierPower(2) - 1.08) < 1e-9);
   assert.deepEqual([1, 3, 4, 16, 20].map((t) => upgradeCap(t)), [10, 10, 11, 15, 16]);
   assert.equal(upgradeCost(10, 1), null);
-  assert.equal(upgradeCost(10, 4), Math.round(20 * 11 ** 2.1 * 2.5));
+  assert.equal(upgradeCost(10, 4), Math.round(8 * 11 ** 2.1 * 3.4));
+  // Catching up to your best other weapon costs a quarter (and half the shards).
+  assert.equal(upgradeCost(5, 1, 10), Math.round(upgradeCost(5, 1) / 4));
+  assert.equal(upgradeCost(10, 1, 10), null);
+  assert.equal(upgradeCost(5, 1, 5), upgradeCost(5, 1));
+  assert.equal(bestOther({ spark: 3, hammer: 10, ember: 6 }, 'hammer'), 6);
+  assert.equal(bestOther({ spark: 3 }, 'spark'), 0);
+  assert.deepEqual([10, 12].map((u) => shardCost(u, 15)), [1, 2]);
+  // A first weapon to +10 takes a similar number of kills in every world and round.
+  const kills = (tier, level) => Array.from({ length: 10 }, (_, u) => upgradeCost(u, tier)).reduce((a, b) => a + b) / (4 * (1 + 0.25 * (level - 1)));
+  for (const [tier, level] of [[1, 8], [5, 42], [16, 145], [20, 175]]) assert.ok(kills(tier, level) > 250 && kills(tier, level) < 450, `tier ${tier}`);
   assert.ok(upgradeCost(0, 16) > upgradeCost(0, 1));
   assert.deepEqual([0, 9, 10, 11, 14].map((u) => shardCost(u)), [0, 0, 1, 2, 5]);
   assert.ok(weaponEffect('spark', 0, { tier: 6 }).damage > weaponEffect('spark', 0).damage * 1.4);
@@ -582,4 +596,32 @@ test('saves: weapons from before version 5 get a tier, mastery and a second weap
   assert.equal(now.shards, 7);
   assert.equal(now.second, null); // not the weapon in hand
   assert.deepEqual(now.misses, { tier: 3, 'sig:forest': 2 });
+});
+
+test('bosses: their own moves, new ones every phase, and props in the ring clear of the ways in', async () => {
+  const known = ['slam', 'charge', 'nova', 'burst', 'volley', 'summon', 'teleport', 'thorns', 'sweep', 'rain', 'breath', 'orbs', 'eruption', 'lavaring'];
+  const kits = [];
+  for (const w of WORLDS) {
+    const { boss } = await import(`../apps/games/arena/worlds/${w.id}.js`);
+    const moves = boss.kit.moves;
+    assert.ok(moves.every((m) => known.includes(m.type)), w.id);
+    assert.ok(moves.length >= 6, w.id);
+    for (const phase of [1, 2, 3]) assert.ok(moves.some((m) => m.phase === phase), `${w.id} phase ${phase}`);
+    kits.push(new Set(moves.map((m) => m.type)));
+  }
+  // Every boss has a move no other boss has.
+  kits.forEach((kit, i) => assert.ok([...kit].some((t) => kits.every((other, j) => j === i || !other.has(t))), WORLDS[i].id));
+  const { propSpots } = await import('../apps/games/arena/worlds/arenas.js');
+  const center = { x: 10, z: -4 };
+  const entry = 0.7;
+  const spots = propSpots(center, entry, 6);
+  assert.equal(spots.length, 6);
+  for (const p of spots) {
+    const d = Math.hypot(p.x - center.x, p.z - center.z);
+    assert.ok(d > 4 && d < ARENA_RADIUS - 1.5); // the boss keeps the middle, the hero walks the rim
+    const a = Math.atan2(p.z - center.z, p.x - center.x);
+    const off = Math.abs(Math.atan2(Math.sin(a - entry), Math.cos(a - entry)));
+    assert.ok(off > 0.6 && off < Math.PI - 0.6); // not in the way in, nor the way out
+    for (const q of spots) if (q !== p) assert.ok(Math.hypot(p.x - q.x, p.z - q.z) > 3);
+  }
 });

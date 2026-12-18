@@ -45,7 +45,8 @@ export const boss = {
   height: 5.4,
   anim: 'float',
   model: () => lich(),
-  kit: { moves: [{ type: 'volley', phase: 1 }, { type: 'teleport', phase: 1 }, { type: 'summon', phase: 2, count: 3 }, { type: 'burst', phase: 2, count: 12 }, { type: 'nova', phase: 3 }], summon: 'skeleton', pool: { colour: '#7dffb0', burn: 0.3 } },
+  // Ghostly orbs that follow you, skeletons out of the graves, and it never stays put.
+  kit: { moves: [{ type: 'volley', phase: 1 }, { type: 'orbs', phase: 1, count: 2 }, { type: 'teleport', phase: 1 }, { type: 'summon', phase: 2, count: 3 }, { type: 'burst', phase: 2, count: 12 }, { type: 'orbs', phase: 3, count: 3 }, { type: 'nova', phase: 3 }], summon: 'skeleton', summonFrom: 'props', pool: { colour: '#7dffb0', burn: 0.3 } },
 };
 
 export function build(scene, layout) {

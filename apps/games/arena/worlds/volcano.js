@@ -46,7 +46,8 @@ export const boss = {
   height: 7,
   anim: 'stomp',
   model: () => lavaGolem(2.5, true),
-  kit: { moves: [{ type: 'slam', phase: 1 }, { type: 'charge', phase: 1 }, { type: 'burst', phase: 2, count: 14 }, { type: 'summon', phase: 2, count: 2 }, { type: 'nova', phase: 3 }], summon: 'imp', pool: { colour: '#ff6a2a', burn: 0.4 } },
+  // The vents erupt, meteors fall, and at the end the edge of the ring melts.
+  kit: { moves: [{ type: 'slam', phase: 1 }, { type: 'charge', phase: 1 }, { type: 'eruption', phase: 1 }, { type: 'rain', phase: 2, count: 6, pool: true, shape: 'meteor' }, { type: 'burst', phase: 2, count: 14 }, { type: 'summon', phase: 2, count: 2 }, { type: 'lavaring', phase: 3 }, { type: 'nova', phase: 3 }], summon: 'imp', pool: { colour: '#ff6a2a', burn: 0.4 } },
 };
 
 export function build(scene, layout) {

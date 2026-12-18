@@ -45,7 +45,8 @@ export const boss = {
   height: 5,
   anim: 'stomp',
   model: () => pharaoh(),
-  kit: { moves: [{ type: 'volley', phase: 1 }, { type: 'slam', phase: 1 }, { type: 'summon', phase: 2, count: 2 }, { type: 'burst', phase: 3, count: 12 }], summon: 'scorpion', pool: { colour: '#e2b45a', slow: 0.5 } },
+  // Shoots and sweeps a sunbeam round the ring: the pillars are cover.
+  kit: { moves: [{ type: 'volley', phase: 1 }, { type: 'slam', phase: 1 }, { type: 'sweep', phase: 1 }, { type: 'summon', phase: 2, count: 2 }, { type: 'rain', phase: 2, count: 5, shape: 'rock' }, { type: 'burst', phase: 3, count: 12 }], summon: 'scorpion', pool: { colour: '#e2b45a', slow: 0.5 } },
 };
 
 export function build(scene, layout) {

@@ -4,6 +4,7 @@
 // game says what to show (game.js).
 
 import { h, mount } from '../../../core/dom.js';
+import { short } from './format.js';
 
 /**
  * actions: { exit, hero(slot?), settings, shop, map, swap }. Returns the elements
@@ -102,10 +103,10 @@ export function createHud(actions) {
         heroBadge.textContent = String(perks);
       }
       setWidth(hpFill, 'hp', Math.max(0, hp) / maxHp);
-      setText(hpText, 'hpText', `${Math.ceil(Math.max(0, hp))} / ${maxHp}`);
+      setText(hpText, 'hpText', `${short(Math.ceil(Math.max(0, hp)))} / ${short(maxHp)}`);
       setWidth(xpFill, 'xp', xp / xpNeeded);
       setText(levelText, 'level', `Lv ${level}`);
-      setText(goldText, 'gold', String(gold));
+      setText(goldText, 'gold', short(gold));
     },
     weapon(name, colour) {
       weaponDot.style.background = colour;

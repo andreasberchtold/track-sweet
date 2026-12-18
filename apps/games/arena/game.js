@@ -41,15 +41,17 @@ import {
   xpToNext,
 } from './logic.js';
 import { heroStats } from './stats.js';
-import { WEAPONS, combineRunes, masteryGain, masteryLevel, rollDrop, rollRune, rollSignature, rollTierDrop, runeName, shardCost, skillOf, skillRank, tierOf, upgradeCap, upgradeCost } from './weapons.js';
+import { WEAPONS, bestOther, combineRunes, masteryGain, masteryLevel, rollDrop, rollRune, rollSignature, rollTierDrop, runeName, shardCost, skillOf, skillRank, tierOf, upgradeCap, upgradeCost } from './weapons.js';
 import { MAX_CYCLE, RARITIES, chestLoot, rollBossDrop, rollEnemyDrop, sellValue, item as getItem } from './gear.js';
 import { SAVE_ID, exportFile, newSave, normalizeSave } from './save.js';
 import { DUNGEON_GATE, HOME_GATE, MERCHANT, WORLDS, campAvoid, forestGates, isUnlocked, layoutFor, nextWorld, unlockedWorlds, worldInfo, worldZones } from './worlds/index.js';
 import { DUNGEON_BOSS_SHARE, DUNGEON_ID, clock, dayKey, dungeonOfDay, recordClear, twist as twistInfo } from './dungeon.js';
 import { ARENA_RADIUS, edgeOf } from './layout.js';
 import { createBossFight } from './bossfight.js';
+import { short } from './format.js';
 import { MAP_CELLS, createMap, explore, readExplored, writeExplored } from './minimap.js';
 import { bossArena, merchantStall, portalGate } from './worlds/common.js';
+import { buildArena } from './worlds/arenas.js';
 import { resetMoving, tick as tickTextures } from './worlds/textures.js';
 import { hero } from './herofigure.js';
 import { DEFAULT_APPEARANCE } from './appearance.js';
@@ -241,6 +243,9 @@ export function mount({ root, store, leave }) {
     const built = day ? look.build(scene, layout, day.world, { dark: day.twist === 'darkness' }) : module.build(scene, layout);
     const obstacles = built.obstacles;
     obstacles.push(...bossArena(scene, { x: layout.boss.x, z: layout.boss.z, angle: layout.boss.entry + Math.PI }, module.look, ARENA_RADIUS)); // the way in faces the pass
+    // Inside the ring: the world's floor and props, which are cover (and obstacles until smashed).
+    const arena = buildArena(scene, day ? day.world : id, layout.boss, layout.boss.entry, ARENA_RADIUS);
+    obstacles.push(...arena.props);
     const chests = layout.chests.map((c) => {
       const model = chestModel();
       model.group.position.set(c.x, 0, c.z);
@@ -264,7 +269,7 @@ export function mount({ root, store, leave }) {
       scene.add(heroLight);
     }
     scene.add(player.group);
-    world = { id, info, module, layout, edge: edgeOf(layout), chests, day, twist: day?.twist ?? null, allElite: day?.twist === 'champions', loot: day?.world ?? id, safe: day ? 0 : SAFE_RADIUS, scene, sun: built.sun, obstacles, update: built.update, gates, merchant, heroLight, fog: { near: scene.fog.near, far: scene.fog.far } };
+    world = { id, info, module, layout, edge: edgeOf(layout), chests, day, twist: day?.twist ?? null, allElite: day?.twist === 'champions', loot: day?.world ?? id, safe: day ? 0 : SAFE_RADIUS, scene, sun: built.sun, obstacles, arena, update: built.update, gates, merchant, heroLight, fog: { near: scene.fog.near, far: scene.fog.far } };
     explored = readExplored(day ? '' : save.maps[id]);
 
     // Enemies of this world, in their camps, and its boss.
@@ -287,6 +292,15 @@ export function mount({ root, store, leave }) {
       center: layout.boss,
       radius: ARENA_RADIUS,
       kit: module.boss.kit,
+      props: arena.props,
+      breakProp: (prop) => {
+        arena.breakProp(prop);
+        if (obstacles.includes(prop)) obstacles.splice(obstacles.indexOf(prop), 1);
+      },
+      restoreProps: () => {
+        arena.restore();
+        for (const prop of arena.props) if (!obstacles.includes(prop)) obstacles.push(prop);
+      },
       colour: module.look.flame,
       hero: () => save.player,
       hurt: (damage) => hurtPlayer(damage),
@@ -705,7 +719,7 @@ export function mount({ root, store, leave }) {
       const damage = Math.max(1, Math.round(raw));
       e.hp -= damage;
       if (plain === true) e.flash = 0.12;
-      pop(`${damage}`, e.x, e.height, e.z, plain === true ? 'ar-pop--hit' : `ar-pop--dot ar-pop--${plain}`);
+      pop(short(damage), e.x, e.height, e.z, plain === true ? 'ar-pop--hit' : `ar-pop--dot ar-pop--${plain}`);
       if (e.hp <= 0) defeat(e);
       return;
     }
@@ -728,7 +742,7 @@ export function mount({ root, store, leave }) {
     damage = Math.max(1, Math.round(damage));
     e.hp -= damage;
     e.flash = 0.12;
-    pop(crit ? `${damage}!` : `${damage}`, e.x, e.height, e.z, crit ? 'ar-pop--crit' : 'ar-pop--hit');
+    pop(crit ? `${short(damage)}!` : short(damage), e.x, e.height, e.z, crit ? 'ar-pop--crit' : 'ar-pop--hit');
     afflict(e, damage);
     provoke(e);
     if (e.hp <= 0) defeat(e);
@@ -871,7 +885,7 @@ export function mount({ root, store, leave }) {
     const share = e.boss && world.day ? DUNGEON_BOSS_SHARE : 1; // the dungeon's boss can be fought every run: a smaller reward
     const gold = Math.round(goldReward(e, e.level, Math.random, stats.luck, e.boss) * (1 + stats.goldFind) * share);
     save.gold += gold;
-    pop(`+${gold}`, e.x, e.height - 0.5, e.z, 'ar-pop--gold');
+    pop(`+${short(gold)}`, e.x, e.height - 0.5, e.z, 'ar-pop--gold');
     sfx.coins();
     gainXp(Math.round(xpReward(e, e.level, save.level, e.boss) * share));
     if (stats.leech) save.hp = Math.min(stats.maxHp, save.hp + stats.maxHp * stats.leech); // perk: Bloodthirst
@@ -999,7 +1013,7 @@ export function mount({ root, store, leave }) {
     const loot = chestLoot(world.loot, save.cycle);
     loot.gold = Math.round(loot.gold * (1 + stats.goldFind));
     save.gold += loot.gold;
-    pop(`+${loot.gold}`, chest.x, 1.8, chest.z, 'ar-pop--gold');
+    pop(`+${short(loot.gold)}`, chest.x, 1.8, chest.z, 'ar-pop--gold');
     dropLoot(loot.item, chest.x + Math.sin(chest.model.group.rotation.y) * 1.4, chest.z + Math.cos(chest.model.group.rotation.y) * 1.4);
     if (Math.random() < 0.4) gainShards(1, chest);
     if (Math.random() < 0.2) gainRune(rollRune(save.cycle), chest);
@@ -1071,7 +1085,7 @@ export function mount({ root, store, leave }) {
     if (save.items.includes(id)) {
       const value = sellValue(id);
       save.gold += value;
-      pop(`${item.name}: sold for ${value}`, save.player.x, 2.6, save.player.z, 'ar-pop--gold');
+      pop(`${item.name}: sold for ${short(value)}`, save.player.x, 2.6, save.player.z, 'ar-pop--gold');
       sfx.coins();
     } else {
       save.items.push(id);
@@ -1436,7 +1450,7 @@ export function mount({ root, store, leave }) {
       save.hp += stats.maxHp * 0.3;
       pop('Second wind!', save.player.x, 2.8, save.player.z, 'ar-pop--gold');
     }
-    pop(`-${damage}`, save.player.x, 2.3, save.player.z, 'ar-pop--hurt');
+    pop(`-${short(damage)}`, save.player.x, 2.3, save.player.z, 'ar-pop--hurt');
     sfx.hurt();
     frame.classList.remove('is-hurt');
     void frame.offsetWidth;
@@ -1682,8 +1696,9 @@ export function mount({ root, store, leave }) {
         },
         upgrade(staff) {
           const u = save.weapons[staff];
-          const cost = u === undefined ? null : upgradeCost(u, save.tiers[staff]);
-          const shards = u === undefined ? 0 : shardCost(u);
+          const best = bestOther(save.weapons, staff);
+          const cost = u === undefined ? null : upgradeCost(u, save.tiers[staff], best);
+          const shards = u === undefined ? 0 : shardCost(u, best);
           if (cost === null || save.gold < cost || save.shards < shards) return false;
           save.gold -= cost;
           save.shards -= shards;
@@ -1884,7 +1899,10 @@ export function mount({ root, store, leave }) {
       if (fx.kind === 'slash') fx.mesh.scale.setScalar(0.85 + t * 0.25);
       (fx.fade ?? fx.mesh.material).opacity = (fx.kind === 'slash' ? 0.75 : 1) * (1 - t);
     }
-    if (!panel) world.update?.(dt, me);
+    if (!panel) {
+      world.update?.(dt, me);
+      world.arena.update(dt);
+    }
 
     // The camera follows smoothly; the sun's shadow box follows the hero.
     const bossFight = fight?.active;
@@ -2129,7 +2147,7 @@ export function mount({ root, store, leave }) {
       return n;
     },
     get fight() {
-      return fight && { active: fight.active, phase: fight.phase, adds: fight.adds.length };
+      return fight && { active: fight.active, phase: fight.phase, adds: fight.adds.length, lastMove: fight.lastMove, busyWith: fight.busyWith, perform: (type) => fight.perform(type), props: world.arena.props.map((p) => ({ x: p.x, z: p.z, kind: p.kind, broken: p.broken })) };
     },
     get chests() {
       return world?.chests.map((c) => ({ id: c.id, x: c.x, z: c.z, opened: c.opened }));

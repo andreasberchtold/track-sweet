@@ -242,13 +242,13 @@ def main():
             forge = hero.locator(".ar-forge")
             expect(forge.locator(".ar-forge__step")).to_have_text("What +1 gives you")
             expect(forge.locator("tr", has_text="Damage per hit")).to_be_visible()
-            forge.get_by_role("button", name="Upgrade to +1 for 20 gold").click()
+            forge.get_by_role("button", name="Upgrade to +1 for 8 gold").click()
             expect(forge.get_by_role("status")).to_have_text("Upgraded to +1.")
             expect(forge.locator("td.is-bumped").first).to_be_visible()  # the numbers roll up in place
             expect(forge.locator(".ar-forge__gained")).to_have_count(0)
             expect(forge.locator(".ar-forge__level")).to_have_text("+1")
             expect(forge.locator(".ar-forge__step")).to_have_text("What +2 gives you")
-            assert page.evaluate(f"{GAME}.save.weapons.spark") == 1 and page.evaluate(f"{GAME}.save.gold") == 480
+            assert page.evaluate(f"{GAME}.save.weapons.spark") == 1 and page.evaluate(f"{GAME}.save.gold") == 492
             shot(page, "1-upgrade")
             hero.get_by_role("button", name="Close").click()
             expect(page.locator(".ar-banner")).to_have_text("Apprentice staff +1")
@@ -351,6 +351,21 @@ def main():
             page.wait_for_timeout(300)
             hero_at = page.evaluate(f"[{GAME}.save.player.x, {GAME}.save.player.z]")
             assert math.hypot(hero_at[0] - boss["x"], hero_at[1] - boss["z"]) < 11, "walked out of the boss's ring"
+            # Stumps in the ring: a charge into one smashes it and stuns Thornback.
+            props = page.evaluate(f"{GAME}.fight.props")
+            assert [p["kind"] for p in props] == ["stump"] * 4 and not any(p["broken"] for p in props), props
+            full = page.evaluate(f"(() => {{ const b = {GAME}.boss; const keep = b.maxHp; b.maxHp = b.hp = 1e12; return keep; }})()")
+            wait_until(page, f"!{GAME}.boss.busy && !{GAME}.fight.busyWith.warnings", 20000)
+            st = props[0]
+            dx, dz = st["x"] - boss["x"], st["z"] - boss["z"]
+            d = math.hypot(dx, dz)
+            put(page, st["x"] + dx / d * 2.2, st["z"] + dz / d * 2.2)
+            page.evaluate(f"(() => {{ const g = {GAME}; g.boss.x = g.layout.boss.x; g.boss.z = g.layout.boss.z; g.fight.perform('charge'); }})()")
+            wait_until(page, f"{GAME}.fight.props[0].broken", 20000)
+            expect(page.locator(".ar-banner")).to_have_text("Stunned!")
+            assert page.evaluate(f"{GAME}.boss.dazed > 0")
+            assert page.evaluate(f"{GAME}.obstacles.filter((o) => o.kind === 'stump').length") == 3  # no longer in the way
+            page.evaluate(f"(() => {{ const b = {GAME}.boss; b.maxHp = {full}; b.hp = {full}; }})()")
             wait_until(page, f"{GAME}.fight.phase >= 2", 40000)
             wait_until(page, f"{GAME}.save.bosses.forest === 1", 40000)
             expect(page.locator(".ar-banner")).to_contain_text("Thornback defeated!")

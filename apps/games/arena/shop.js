@@ -9,6 +9,7 @@ import { WEAPONS, tierOf } from './weapons.js';
 import { keepScroll } from './looks.js';
 import { perkResetCost } from './perks.js';
 import { panelHead } from './ui.js';
+import { short } from './format.js';
 
 /** ctx: { save, actions: { close, buy(id, price) -> bool, buyWeapon(id, price) -> bool, equip(slot, id), resetPerks() -> bool } } */
 export function renderShop(container, ctx) {
@@ -64,7 +65,7 @@ export function renderShop(container, ctx) {
             draw();
           },
         },
-        confirmReset ? `Tap again: clear perks for ${cost} gold` : `Clear perks for ${cost} gold`,
+        confirmReset ? `Tap again: clear perks for ${short(cost)} gold` : `Clear perks for ${short(cost)} gold`,
       ),
     );
   }
@@ -122,7 +123,7 @@ export function renderShop(container, ctx) {
                         },
                       },
                       h('span', { class: 'ar-gold__coin' }),
-                      `${cost}`,
+                      short(cost),
                     ),
               );
             }),

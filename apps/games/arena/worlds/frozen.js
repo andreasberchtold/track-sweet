@@ -44,7 +44,8 @@ export const boss = {
   height: 6.5,
   anim: 'stomp',
   model: () => titan(),
-  kit: { moves: [{ type: 'slam', phase: 1 }, { type: 'nova', phase: 1 }, { type: 'charge', phase: 2 }, { type: 'burst', phase: 3, count: 10 }], summon: 'wolf', pool: { colour: '#bff0ff', slow: 0.45, burn: 0.12 } },
+  // Frost breath (hide behind a crystal), falling icicles, and a charge that crystals stop.
+  kit: { moves: [{ type: 'slam', phase: 1 }, { type: 'breath', phase: 1 }, { type: 'nova', phase: 1 }, { type: 'rain', phase: 2, count: 6, shape: 'icicle' }, { type: 'charge', phase: 2 }, { type: 'burst', phase: 3, count: 10 }], summon: 'wolf', pool: { colour: '#bff0ff', slow: 0.45, burn: 0.12 } },
 };
 
 export function build(scene, layout) {

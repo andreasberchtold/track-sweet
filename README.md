@@ -410,6 +410,9 @@ on a wide PC screen, and a bit further during a boss fight. Enemies that are
 after you but off screen show as small red arrows at the edge (orange for a
 boss).
 
+Big numbers are written short everywhere (damage, health, gold, prices):
+up to 9999 as they are, then 12.4K, 3.1M, 7B (`format.js`).
+
 Chasing: an enemy that is after you keeps going. The longer it cannot
 reach you, the angrier it gets (it glows red) and the faster it runs, up
 to a bit more than twice its speed, so it catches up with a hero who
@@ -424,13 +427,28 @@ at the camp shows when.
 The boss of each world waits on a plateau at the edge, ringed by cliffs
 with one pass in from the side, in front of the gate to the next world.
 It ignores you until you step into its ring of standing stones; then the
-ring is sealed (a glowing wall) until one of you falls. Every boss has its
-own set of moves, each shown before it lands so it can be dodged: slams
+ring is sealed (a glowing wall) until one of you falls. Every move is
+shown on the ground before it lands, so it can be dodged, and moves come in
+a shuffled order (never the same one twice in a row). Shared moves: slams
 (a red circle fills, step out), novas around the boss, charges along a
 marked strip (a boss that charges into nothing is dazed for a moment and
-takes 50 % more damage), bursts and volleys of shots, minions it calls,
-teleports, and pools that slow or burn. At two thirds and one third of its
-health it gets faster, calls help and uses more moves. Beating a boss for
+takes 50 % more damage), bursts and volleys of shots, minions, teleports,
+and pools that slow or burn. Each ring has its own floor and props, and
+each boss its own moves around them:
+
+| Boss | Ring | Its own moves |
+| --- | --- | --- |
+| Thornback | mossy paving, tree stumps | charges a lot (lure it into a stump), lines of thorns burst from the ground |
+| The Sand Pharaoh | sandstone tiles round a sun disc, broken pillars | a sunbeam that sweeps round the ring (hide behind a pillar), falling rocks |
+| The Frost Titan | cracked ice, ice crystals | frost breath in a cone (hurts and slows; crystals block it), falling icicles |
+| The Bog Lich | mud with a glowing rune circle, graves | ghostly orbs that follow you, skeletons that climb out of the graves |
+| The Magma Lord | obsidian with lava cracks, basalt vents | the vents erupt, meteors leave lava, at the end the edge of the ring melts |
+
+Props are cover: they stop shots, beams and breath, and a boss that charges
+into one smashes it and is stunned (and takes 50 % more damage) for almost
+three seconds. They stand again when a fight starts over. At two thirds and
+one third of its health the boss gets faster, calls help, opens the new
+phase with one of its new moves and then mixes them in. Beating a boss for
 the first time opens the gate. The forest's clearing has a stone circle
 with a gate to every world (lit once opened), and every other world has a
 gate home in its clearing.
@@ -530,6 +548,11 @@ How a weapon grows (`weapons.js`):
   target, a bigger splash or another jump. Up to +10 at first; a higher
   tier raises the limit by one every three tiers, and steps past +10 also
   need star shards (from elites, bosses, chests and the daily dungeon).
+  Prices grow with the tier about as fast as the gold enemies give, so a
+  first weapon to +10 takes some 350 kills in any world or round.
+  Catching up is cheap: steps up to the level of your best other weapon
+  cost a quarter (and half the shards), so switching weapons does not
+  throw away what you invested, about 90 kills for another +10.
 - Tiers: every world drops stronger copies of the weapons you have (forest
   tier 1 to volcano tier 5, five more per New Game+ round), more often from
   elites and for the weapons in your hands. A copy lifts your weapon to its
@@ -591,7 +614,8 @@ its look is `worlds/dungeon.js`). A world's
 outline is a list of distances from the middle all the way round
 (`layout.edge`); the hero, enemies, camps, decorations, the ground and the
 edge wall all follow it. The boss fights
-are in `bossfight.js` (moves, phases, warnings, the sealed ring). 3D:
+are in `bossfight.js` (moves, phases, warnings, the sealed ring), the
+floor and props of each ring in `worlds/arenas.js`. 3D:
 `herofigure.js` (the hero: the person from `appearance.js` and the gear's
 looks, merged into a few meshes), `models.js` (hats, weapons, effects,
 chests; merging a figure's parts into one mesh per material, so an enemy
