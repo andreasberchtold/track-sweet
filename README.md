@@ -498,6 +498,16 @@ New Game+: after beating the last boss, start the same five worlds again
 more each round), and bosses and chests come back. Level, gold, weapons
 and equipment are kept.
 
+The hero keeps levelling through every round (up to level 500; the last
+round's Magma Lord is level 453). Up to level 50 enemies grow a little
+faster than the hero, which gear and upgrades make up for; past that
+everything grows more slowly, so numbers stay readable, and enemies only a
+little faster than the hero: each round is somewhat harder (mostly tougher,
+a little harder hitting), about as much as its stronger gear and weapon
+tiers help. Perk choices stop at level 240, when every perk is at its top
+rank. (Before, the hero stopped at level 150 while enemies kept growing,
+so from the middle of the fourth round bosses killed in one or two hits.)
+
 Hero screen ("Hero", or I). Gameplay only, in three tabs; ✕, Esc or a tap
 beside it closes it (the same for the merchant and the settings). The
 screens keep their size; only their content scrolls.

@@ -37,7 +37,20 @@ export function seeded(seed) {
 
 // ---- the hero -----------------------------------------------------------------
 
-export const MAX_LEVEL = 150; // New Game+ keeps going
+// The hero keeps levelling with New Game+: its last round's Magma Lord is level 453.
+export const MAX_LEVEL = 500;
+
+// How numbers grow per level. Up to level 50 (the first round) enemies get
+// tougher a little faster than the hero, which gear and upgrades make up
+// for. Past that everything grows more slowly (so numbers stay readable),
+// and enemies only a little faster than the hero: each New Game+ round is
+// somewhat harder, about as much as its stronger gear and weapon tiers help.
+const KNEE = 49; // levels (from level 1) that grow at the early rate
+
+/** early ** l for the first levels, then late ** (the rest). */
+export function grow(l, early, late) {
+  return early ** Math.min(l, KNEE) * late ** Math.max(0, l - KNEE);
+}
 
 /** Experience needed to go from `level` to the next one. */
 export function xpToNext(level) {
@@ -48,8 +61,8 @@ export function xpToNext(level) {
 export function playerStats(level) {
   const l = level - 1;
   return {
-    maxHp: Math.round(100 * 1.065 ** l),
-    damage: 12 * 1.11 ** l,
+    maxHp: Math.round(100 * grow(l, 1.065, 1.035)),
+    damage: 12 * grow(l, 1.11, 1.05),
     speed: 6,
     haste: Math.max(0.8, 1 - 0.005 * l), // multiplies the staff's time between attacks
   };
@@ -66,8 +79,8 @@ export function playerStats(level) {
 /** An enemy's numbers at its level: health grows a little faster than the hero's damage. */
 export function enemyStats(kind, level) {
   const l = level - 1;
-  const hp = Math.round(kind.hp * 1.14 ** l);
-  return { ...kind, level, hp, maxHp: hp, damage: Math.round(kind.damage * 1.075 ** l) };
+  const hp = Math.round(kind.hp * grow(l, 1.14, 1.061));
+  return { ...kind, level, hp, maxHp: hp, damage: Math.round(kind.damage * grow(l, 1.075, 1.037)) };
 }
 
 /** A boss: many times the health, harder hits, and a slam you can see coming. */

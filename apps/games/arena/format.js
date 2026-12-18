@@ -1,7 +1,8 @@
 // Big numbers short, so they still fit when the game gets far: 950, 12.4K,
-// 3.1M, 7B. Used for damage, health, gold and prices.
+// 3.1M, 7B, 2T, 4Qa (quadrillions). Used for damage, health, gold and prices.
 
 const UNITS = [
+  [1e15, 'Qa'],
   [1e12, 'T'],
   [1e9, 'B'],
   [1e6, 'M'],

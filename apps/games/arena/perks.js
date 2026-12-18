@@ -32,8 +32,8 @@ const BY_ID = Object.fromEntries(PERKS.map((p) => [p.id, p]));
 
 export const perk = (id) => BY_ID[id] ?? null;
 
-/** How many choices a level has earned. */
-export const perksEarned = (level) => Math.floor(level / PERK_EVERY);
+/** How many choices a level has earned (no more than there are perk ranks: all of them by level 240). */
+export const perksEarned = (level) => Math.min(Math.floor(level / PERK_EVERY), PERKS.length * MAX_RANK);
 
 /** How many ranks have been taken. */
 export const perksTaken = (perks = {}) => Object.values(perks).reduce((n, r) => n + r, 0);

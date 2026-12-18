@@ -26,6 +26,7 @@ import {
   within,
   xpReward,
   xpToNext,
+  MAX_LEVEL,
 } from '../apps/games/arena/logic.js';
 import { MAX_UPGRADE, SKILLS, bestOther, WEAPONS, WEAPON_ORDER, combineRunes, isMelee, masteryLevel, parseRune, rollDrop, rollRune, rollSignature, rollTierDrop, runeName, shardCost, signatureOf, skillRank, tierOf, tierPower, upgradeCap, upgradeCost, weaponEffect } from '../apps/games/arena/weapons.js';
 import { ITEMS, MAX_CYCLE, RARITY_ORDER, SLOTS, bossLegendary, chestLoot, compareItem, gearBonus, inCycle, item, price, rollBossDrop, rollEnemyDrop, sellValue, shopStock } from '../apps/games/arena/gear.js';
@@ -369,6 +370,8 @@ test('perks: one choice every 5 levels, three offered, ranks stack into the stat
   assert.equal(perksEarned(4), 0);
   assert.equal(perksEarned(5), 1);
   assert.equal(perksEarned(150), 30);
+  assert.equal(perksEarned(240), PERKS.length * MAX_RANK); // every perk at its top rank
+  assert.equal(perksEarned(450), PERKS.length * MAX_RANK); // so nothing is left pending for ever
   assert.ok(PERKS.length * MAX_RANK >= 30, 'enough perks for every choice');
   assert.equal(perksPending(12, { might: 1 }), 1);
   // The same three for the same choice; never a perk at its highest rank.
@@ -489,6 +492,7 @@ test('weapons: every one has a role, a home and a model; roles differ in what th
   assert.equal(short(250_000), '250K');
   assert.equal(short(7_000_000_000), '7B');
   assert.equal(short(999_989_277), '1B'); // not 1000M
+  assert.equal(short(4.2e15), '4.2Qa'); // the last rounds of New Game+
   assert.equal(short(3_100_000), '3.1M');
 });
 
@@ -624,4 +628,29 @@ test('bosses: their own moves, new ones every phase, and props in the ring clear
     assert.ok(off > 0.6 && off < Math.PI - 0.6); // not in the way in, nor the way out
     for (const q of spots) if (q !== p) assert.ok(Math.hypot(p.x - q.x, p.z - q.z) > 3);
   }
+});
+
+test('New Game+: the hero keeps levelling, and bosses stay a fight, not a one-shot', async () => {
+  // The first round is as before.
+  assert.equal(playerStats(50).damage, 12 * 1.11 ** 49);
+  assert.equal(enemyStats(slime, 45).hp, Math.round(slime.hp * 1.14 ** 44));
+  // Up to the last round's Magma Lord (level 48 + 9 x 45).
+  assert.ok(MAX_LEVEL >= 48 + 9 * 45);
+  // A hero of the boss's level, without gear: how many of its normal hits it takes.
+  const hits = [];
+  for (const w of WORLDS) {
+    const { boss } = await import(`../apps/games/arena/worlds/${w.id}.js`);
+    for (let round = 0; round <= 9; round += 1) {
+      const level = w.bossLevel + 45 * round;
+      hits.push({ w: w.id, round, n: playerStats(level).maxHp / bossStats(boss, level).damage });
+    }
+  }
+  for (const h of hits) {
+    assert.ok(h.n > 1.2, `${h.w} round ${h.round}: ${h.n.toFixed(2)} hits`); // before, a level-183 Magma Lord one-shot a level-150 hero
+    const before = hits.find((x) => x.w === h.w && x.round === h.round - 1);
+    // Each round a bit harder (stronger gear makes up for it), never a cliff.
+    if (before) assert.ok(h.n / before.n > 0.68, `${h.w} round ${h.round}`);
+  }
+  // Big numbers stay readable: an equal-level hero's hit in the last round is below a trillion.
+  assert.ok(playerStats(453).damage < 1e12);
 });
