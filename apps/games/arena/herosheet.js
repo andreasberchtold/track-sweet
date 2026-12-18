@@ -608,7 +608,7 @@ export function renderHeroSheet(container, ctx) {
               'div',
               { class: 'ar-statrow ar-statrow--perk' },
               h('span', null, p.name, h('span', { class: 'ar-perk__rank ar-perk__rank--small', 'aria-label': `Rank ${save.perks[p.id]} of ${MAX_RANK}` }, Array.from({ length: MAX_RANK }, (_, i) => h('span', { class: `ar-perk__pip${i < save.perks[p.id] ? ' is-on' : ''}` })))),
-              h('strong', null, perkText(p.id, save.perks[p.id])),
+              h('strong', null, perkText(p.id, save.perks[p.id]), save.perks[p.id] >= MAX_RANK ? h('span', { class: 'ar-perk__max' }, 'Complete') : null),
               h('span'),
             ),
           )

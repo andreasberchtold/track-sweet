@@ -2265,7 +2265,25 @@ body.gm-fullscreen .pa-toasts {
 }
 
 .ar-perk__pip.is-new {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--ar-gold);
   animation: ar-badge 1.2s ease-in-out infinite;
+}
+
+.ar-perk__status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ar-gold);
+}
+
+.ar-perk__max {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ar-good);
 }
 
 .ar-perk__rank--small {

@@ -1628,19 +1628,26 @@ export function mount({ root, store, leave }) {
       h(
         'div',
         { class: 'ar-panel ar-panel--wide ar-perks', role: 'dialog', 'aria-label': 'Choose a perk' },
-        panelHead({ title: 'Choose a perk', meta: waiting > 1 ? `${waiting} choices waiting. Each perk can be taken up to ${MAX_RANK} times.` : `Each perk can be taken up to ${MAX_RANK} times.`, onClose: closePanel }),
+        panelHead({ title: 'Choose a perk', meta: `${waiting > 1 ? `${waiting} choices waiting. ` : ''}Each perk has ${MAX_RANK} ranks; a perk with all ${MAX_RANK} is complete and not offered again.`, onClose: closePanel }),
         h(
           'div',
           { class: 'ar-perks__cards' },
           offer.map((id) => {
             const p = getPerk(id);
-            const rank = save.perks[id] ?? 0;
+            const rank = save.perks[id] ?? 0; // taken so far; this choice adds one
+            const status = rank === 0 ? 'New' : rank + 1 === MAX_RANK ? `Rank ${rank + 1} of ${MAX_RANK}: the last` : `Rank ${rank + 1} of ${MAX_RANK}`;
             return h(
               'button',
               { class: 'ar-perk', type: 'button', onclick: () => take(id) },
               h('span', { class: 'ar-perk__name' }, p.name),
-              h('span', { class: 'ar-perk__rank', 'aria-label': `Rank ${rank + 1} of ${MAX_RANK}` }, Array.from({ length: MAX_RANK }, (_, i) => h('span', { class: `ar-perk__pip${i <= rank ? ' is-on' : ''}${i === rank ? ' is-new' : ''}` }))),
-              h('span', { class: 'ar-perk__text' }, perkText(id, rank + 1)),
+              h(
+                'span',
+                { class: 'ar-perk__status' },
+                // Filled: ranks you have. Outlined and glowing: the one this choice adds. Dim: still to come.
+                h('span', { class: 'ar-perk__rank', 'aria-hidden': 'true' }, Array.from({ length: MAX_RANK }, (_, i) => h('span', { class: `ar-perk__pip${i < rank ? ' is-on' : ''}${i === rank ? ' is-new' : ''}` }))),
+                status,
+              ),
+              h('span', { class: 'ar-perk__text' }, rank > 0 ? `Then: ${perkText(id, rank + 1)}` : perkText(id, rank + 1)),
               rank > 0 && h('span', { class: 'ar-perk__was' }, `Now: ${perkText(id, rank)}`),
             );
           }),

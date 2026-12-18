@@ -433,6 +433,29 @@ def main():
             if page.get_by_role("dialog").count():
                 page.keyboard.press("Escape")
             expect(page.get_by_role("dialog")).to_have_count(0)
+            # A perk with all three ranks is not offered again; the last rank says so.
+            keep = page.evaluate(f"JSON.stringify([{GAME}.save.level, {GAME}.save.perks])")
+            ids = ["might", "haste", "vigor", "mending", "swift", "keen", "leech", "slayer", "greed", "wisdom", "fortune", "reach", "blast", "iron", "thorns", "second"]
+            page.evaluate(f"(() => {{ const s = {GAME}.save; s.level = 240; s.perks = Object.fromEntries({ids}.map((id) => [id, 3])); s.perks.might = 2; delete s.perks.haste; {GAME}.refresh(); }})()")
+            page.get_by_role("button", name="Hero").click()
+            hero = page.get_by_role("dialog", name="Hero")
+            hero.get_by_role("tab", name="Stats").click()
+            expect(hero.locator(".ar-perk__max").first).to_have_text("Complete")
+            hero.get_by_role("button", name="Choose a perk (4 waiting)").click()
+            perks = page.get_by_role("dialog", name="Choose a perk")
+            expect(perks.locator(".ar-perk")).to_have_count(2)  # only the two not yet complete
+            assert sorted(perks.locator(".ar-perk__name").all_inner_texts()) == ["Might", "Quick hands"]
+            might = perks.locator(".ar-perk", has_text="Might")
+            expect(might).to_contain_text("Rank 3 of 3: the last")
+            expect(might).to_contain_text("Then: +24 % damage")
+            expect(might).to_contain_text("Now: +16 % damage")
+            expect(perks.locator(".ar-perk", has_text="Quick hands")).to_contain_text("New")
+            shot(page, "8b-perks-last")
+            might.click()
+            expect(page.get_by_role("dialog", name="Choose a perk").locator(".ar-perk")).to_have_count(1)  # Might is complete now
+            page.keyboard.press("Escape")
+            expect(page.get_by_role("dialog")).to_have_count(0)
+            page.evaluate(f"(() => {{ const [level, perks] = JSON.parse({keep!r}); {GAME}.save.level = level; {GAME}.save.perks = perks; {GAME}.refresh(); }})()")
 
             # 11a. Elites: a ring, a star on the label, three times the health, and a better drop.
             elite = page.evaluate(f"(() => {{ const g = {GAME}; const me = g.save.player; return g.spawn('slime', me.x + 3, me.z, 30, 'armoured'); }})()")
