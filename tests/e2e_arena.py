@@ -299,10 +299,11 @@ def main():
                 page.wait_for_timeout(200)
             assert page.evaluate(f"{GAME}.enemies.find((x) => x.id === '{target}').state") == "chase", "gave up while the hero was close"
             put(page, 0, 0)
-            wait_until(page, f"{GAME}.enemies.find((x) => x.id === '{target}').state === 'return'", 30000)
-            hp = page.evaluate(f"{GAME}.enemies.find((x) => x.id === '{target}').hp")
-            maxhp = page.evaluate(f"{GAME}.enemies.find((x) => x.id === '{target}').maxHp")
-            assert hp <= maxhp * 0.55, f"healed while walking home: {hp} of {maxhp}"
+            wait_until(page, f"{GAME}.enemies.find((x) => x.id === '{target}').state !== 'chase'", 30000)
+            # Walking home (unless it gave up right at its camp, next to the clearing): still hurt.
+            state, hp, maxhp = page.evaluate(f"(() => {{ const e = {GAME}.enemies.find((x) => x.id === '{target}'); return [e.state, e.hp, e.maxHp]; }})()")
+            if state == "return":
+                assert hp <= maxhp * 0.55, f"healed while walking home: {hp} of {maxhp}"
             wait_until(page, f"{GAME}.enemies.find((x) => x.id === '{target}').state === 'idle'", 20000)
             wait_until(page, f"(() => {{ const e = {GAME}.enemies.find((x) => x.id === '{target}'); return e.hp === e.maxHp; }})()", 20000)
 

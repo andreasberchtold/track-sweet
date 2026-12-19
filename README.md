@@ -32,6 +32,7 @@ apps/
   games/               Games: a start screen for small games
     daily-word/          a five-letter word to guess every day
     sudoku/              the classic number puzzle, four difficulties
+    bloom/               Word Bloom: words from six letters, German and English
     town/                Pocket Town, a 3D city builder in real time
     arena/               3D action RPG: five worlds, gear, bosses
       worlds/              one file per world, loaded when you go there
@@ -43,6 +44,7 @@ scripts/
   simkl-export.mjs     downloads my SIMKL lists for the import
   make-icons.py        draws home-screen icons (optional, needs Pillow)
   daily-word-lists.py  builds the Daily Word list of allowed guesses
+  word-bloom-lists.py  builds the Word Bloom word lists and daily letters
 helpers/
   jobs-import/         daily job import for the Jobs app (Google Apps Script)
 tests/                 automated checks (see "Testing")
@@ -321,6 +323,41 @@ mistakes and hints per game, days in a row with a solved puzzle, total
 time, and the times of the last ten games. The rules, the puzzle maker
 (`grade()` solves like a person to judge the difficulty) and the
 statistics are in `sudoku/logic.js`, tested in Node.
+
+**Word Bloom.** Six letters: one in the middle of a flower, five as its
+petals. Find as many words as you can that use the middle letter and
+only these letters (each as often as you like), at least four letters
+long. One puzzle a day in German and one in English (DE/EN at the top,
+the choice is kept). German has Ä, Ö and Ü as letters of their own; ß is
+written SS. Only dictionary entries count: no plurals or other forms, no
+names or abbreviations.
+
+- Points: 1 for a four-letter word, one per letter for longer ones, and 6
+  more for a word with all six letters (a "bloom", marked in the lists).
+  Ranks go by the share of the puzzle's points: Beginner, Good start,
+  Moving up, Good, Solid, Nice, Great, Amazing, Genius (70 %), and
+  Perfect for every word.
+- Type on the flower or the keyboard (Enter, Backspace, Space shuffles).
+  The shuffle button reorders the petals; the counts button shows how
+  many words there are by first letter and length, and how many of them
+  are still to find.
+- Earlier puzzles (the calendar button), from puzzle #1 on 1 December 2026:
+  play on as long as you have not looked at the solution; "Show the
+  solution" lists every word (the missed ones greyed) and ends that
+  puzzle. With the number of puzzles played, words found, Genius days and
+  days in a row.
+- Progress is saved per language and day (id `bloom-<lang>-<date>`), so a
+  puzzle started on the phone can be finished on the PC. The card shows
+  today's rank in both languages.
+- Word lists (`bloom/words-de.js`, `words-en.js`, only words that can ever
+  be played) and the letters of every day for five years
+  (`bloom/puzzles.js`) are made by `scripts/word-bloom-lists.py`. German:
+  the single words of OpenThesaurus, less the plurals it lists, checked
+  with the igerman98 hunspell rules. English: the base forms of the en_US
+  hunspell dictionary that WordNet or the 50,000 most used words know.
+  Each puzzle has a well-known word with all six letters and 10 to 80
+  words; no letter set comes back within a year. Sources and licences in
+  `bloom/LICENSE-words.txt`. Rules in `bloom/logic.js`, tested in Node.
 
 **Pocket Town** (3D city builder). Full screen. A small modern town that
 grows in real time: a build takes from five minutes to eight hours, and
@@ -723,11 +760,12 @@ reloads the app with fresh files. A copy served straight from the folder
 ## Testing
 
 ```
-npm test                          core, Drive backend, sign-in, versions, TMDB, SIMKL import, habits, jobs, jobs import helper, Daily Word, Sudoku, Pocket Town, Arena (Node only)
+npm test                          core, Drive backend, sign-in, versions, TMDB, SIMKL import, habits, jobs, jobs import helper, Daily Word, Sudoku, Word Bloom, Pocket Town, Arena (Node only)
 python3 tests/e2e_movies.py       movie tracker in Chrome, demo mode
 python3 tests/e2e_habits.py       habit tracker in Chrome, demo mode
 python3 tests/e2e_jobs.py         jobs app in Chrome, demo mode
 python3 tests/e2e_games.py        games / Daily Word and Sudoku in Chrome, demo mode, fixed date
+python3 tests/e2e_bloom.py        Word Bloom in Chrome, demo mode, fixed date
 python3 tests/e2e_arena.py        Arena (3D) in Chrome, demo mode
 python3 tests/e2e_town.py         Pocket Town (3D) in Chrome, demo mode
 python3 tests/e2e_drive_flow.py   sign-in and Drive flow in Chrome

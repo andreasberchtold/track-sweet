@@ -4214,3 +4214,505 @@ body[data-game='sudoku'] .gm-game {
   gap: 3px;
   margin-top: 2px;
 }
+
+/* ---- Word Bloom -------------------------------------------------------------
+   The loud element is the bloom: a gold middle and five violet petals. The
+   whole game fits the screen; the bloom takes the height that is left. */
+
+:root {
+  --wb-petal: #ddd5fb;
+  --wb-petal-edge: #b9acef;
+  --wb-petal-ink: #241a52;
+  --wb-centre: #f4b740;
+  --wb-centre-edge: #d4921c;
+  --wb-centre-ink: #3a2400;
+  --wb-track: #ddd8ef;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme='light'])) {
+    --wb-petal: #3a3166;
+    --wb-petal-edge: #5c4f99;
+    --wb-petal-ink: #f0ecff;
+    --wb-centre: #f2b33a;
+    --wb-centre-edge: #ffd57e;
+    --wb-centre-ink: #2a1a00;
+    --wb-track: #362d52;
+  }
+}
+
+body[data-game='bloom'] #app {
+  height: 100dvh;
+  min-height: 0;
+}
+
+body[data-game='bloom'] .pa-main {
+  min-height: 0;
+  padding-bottom: calc(12px + env(safe-area-inset-bottom));
+}
+
+body[data-game='bloom'] .gm-game {
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
+}
+
+.wb {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
+  gap: 10px;
+  width: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+}
+
+.wb-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.wb-langs {
+  flex: none;
+}
+
+.wb-day {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
+}
+
+.wb-day__name {
+  font: 700 1.05rem/1.2 var(--font-display);
+}
+
+.wb-day__number {
+  color: var(--ink-2);
+  font-size: 0.9rem;
+}
+
+.wb-day__today {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wb-tools {
+  display: flex;
+  gap: 4px;
+}
+
+/* Rank: name, a track of dots (the current one carries the points), what is next. */
+.wb-rank {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 2px;
+}
+
+.wb-rank__name {
+  font: 700 1.05rem/1 var(--font-display);
+  min-width: 6.5em;
+}
+
+.wb-rank__track {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 26px;
+}
+
+.wb-rank__track::before {
+  content: '';
+  position: absolute;
+  inset: 50% 4px auto;
+  height: 2px;
+  background: var(--wb-track);
+}
+
+.wb-rank__dot {
+  position: relative;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--wb-track);
+}
+
+.wb-rank__dot.is-past {
+  background: var(--wb-centre);
+}
+
+.wb-rank__dot.is-now {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin: 0 -9px;
+  background: var(--wb-centre);
+  color: var(--wb-centre-ink);
+  font: 700 0.78rem/1 var(--font-display);
+}
+
+.wb-rank__next {
+  grid-column: 2;
+  font-size: 0.8rem;
+  color: var(--ink-2);
+  text-align: right;
+}
+
+/* The words found, in one line; tap for all of them. */
+.wb-found {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-m, 12px);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wb-found__count {
+  flex: none;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.wb-found__words {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink-2);
+}
+
+.wb-found__words > span + span::before {
+  content: ', ';
+  font-weight: 400;
+  color: var(--ink-2);
+}
+
+.wb-found__words .is-bloom,
+.wb-list .is-bloom {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* The word being typed. */
+.wb-word {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 2.6rem;
+  font: 700 clamp(1.6rem, 7vw, 2.1rem)/1 var(--font-display);
+  letter-spacing: 0.06em;
+}
+
+.wb-word .is-centre {
+  color: var(--wb-centre-edge);
+}
+
+.wb-word .is-off {
+  color: var(--ink-2);
+  opacity: 0.5;
+}
+
+.wb-word__caret {
+  width: 2px;
+  height: 1.1em;
+  margin-left: 2px;
+  background: var(--accent);
+  animation: wb-blink 1s steps(1) infinite;
+}
+
+.wb-word__note {
+  font: 600 1rem/1.3 var(--font-body, inherit);
+  letter-spacing: 0;
+  color: var(--ink-2);
+}
+
+.wb-word.is-shaking {
+  animation: dw-shake 0.4s;
+}
+
+.wb-word.is-good .wb-word__caret {
+  animation: none;
+}
+
+@keyframes wb-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* The bloom: a square as big as the space allows. */
+.wb-bloomwrap {
+  min-height: 0;
+  container-type: size;
+  display: grid;
+  place-items: center;
+}
+
+.wb-bloom {
+  --size: min(100cqw, 100cqh, 400px);
+  position: relative;
+  width: var(--size);
+  height: var(--size);
+}
+
+.wb-petal,
+.wb-centre {
+  position: absolute;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.wb-petal {
+  width: 33%;
+  height: 33%;
+}
+
+/* The petal's shape points away from the middle; its letter stays upright. */
+.wb-petal__shape {
+  position: absolute;
+  inset: 0;
+  border-radius: 50% 50% 46% 46% / 60% 60% 40% 40%;
+  background: var(--wb-petal);
+  box-shadow: inset 0 0 0 2px var(--wb-petal-edge);
+  rotate: var(--turn);
+  transition:
+    scale 0.12s ease,
+    background 0.12s ease;
+}
+
+.wb-petal__letter {
+  position: relative;
+  font: 700 calc(var(--size) * 0.1) / 1 var(--font-display);
+  color: var(--wb-petal-ink);
+}
+
+.wb-centre {
+  left: 50%;
+  top: 50%;
+  width: 34%;
+  height: 34%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 40%, var(--wb-centre) 55%, var(--wb-centre-edge));
+  box-shadow: 0 0 0 4px var(--bg);
+  color: var(--wb-centre-ink);
+  font: 800 calc(var(--size) * 0.12) / 1 var(--font-display);
+  transition: scale 0.12s ease;
+}
+
+.wb-petal:active .wb-petal__shape,
+.wb-centre:active {
+  scale: 0.92;
+}
+
+.wb-petal:focus-visible .wb-petal__shape,
+.wb-centre:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.wb-bloom.is-shuffling .wb-petal__letter {
+  animation: wb-fade 0.3s ease;
+}
+
+.wb-bloom.is-done {
+  opacity: 0.45;
+}
+
+.wb-bloom.is-done :is(.wb-petal, .wb-centre) {
+  cursor: default;
+}
+
+@keyframes wb-fade {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+
+.wb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.wb-act {
+  min-width: 64px;
+  min-height: 48px;
+  justify-content: center;
+}
+
+.wb-act--enter {
+  min-width: 112px;
+}
+
+.wb-reveal {
+  flex-basis: 100%;
+  padding: 2px;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 0.85rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* Panels. */
+.wb-sheet {
+  display: grid;
+  gap: 14px;
+}
+
+.wb-list {
+  columns: 2 9em;
+  column-gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wb-list li {
+  padding: 3px 0;
+  break-inside: avoid;
+}
+
+.wb-list .is-missed {
+  color: var(--ink-2);
+  opacity: 0.7;
+}
+
+.wb-list__mark {
+  color: var(--wb-centre-edge);
+}
+
+.wb-counts {
+  border-collapse: collapse;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.wb-counts th,
+.wb-counts td {
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.wb-counts thead th {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+
+.wb-counts tbody th {
+  font: 700 1rem/1 var(--font-display);
+}
+
+.wb-counts td.is-done {
+  color: var(--ink-2);
+  opacity: 0.6;
+}
+
+.wb-counts__sum th,
+.wb-counts__sum td {
+  font-weight: 700;
+  border-bottom: 0;
+}
+
+.wb-days {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wb-dayrow {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wb-dayrow.is-current {
+  border-color: var(--accent);
+}
+
+.wb-dayrow__date {
+  font-weight: 700;
+}
+
+.wb-dayrow__n {
+  font-weight: 400;
+  color: var(--ink-2);
+}
+
+.wb-dayrow__status {
+  color: var(--ink-2);
+  font-size: 0.9rem;
+  text-align: right;
+}
+
+.wb-dayrow.is-revealed .wb-dayrow__status {
+  font-style: italic;
+}
+
+/* The card: a little bloom. */
+.gm-card--bloom::before {
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 50% 50%, #f4b740 0 8px, transparent 9px),
+    radial-gradient(circle at 50% 18%, #b9acef 0 8px, transparent 9px),
+    radial-gradient(circle at 81% 40%, #b9acef 0 8px, transparent 9px),
+    radial-gradient(circle at 69% 77%, #b9acef 0 8px, transparent 9px),
+    radial-gradient(circle at 31% 77%, #b9acef 0 8px, transparent 9px),
+    radial-gradient(circle at 19% 40%, #b9acef 0 8px, transparent 9px),
+    transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wb-word__caret,
+  .wb-bloom.is-shuffling .wb-petal__letter,
+  .wb-word.is-shaking {
+    animation: none;
+  }
+}

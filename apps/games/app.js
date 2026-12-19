@@ -22,6 +22,12 @@ const GAMES = [
     load: () => import('./daily-word/game.js'),
   },
   {
+    id: 'bloom',
+    name: 'Word Bloom',
+    blurb: 'Find as many words as you can from six letters, in German and English. A new bloom every day.',
+    load: () => import('./bloom/game.js'),
+  },
+  {
     id: 'sudoku',
     name: 'Sudoku',
     blurb: 'The classic 9 × 9 number puzzle in four difficulties, with notes, hints and your best times.',
