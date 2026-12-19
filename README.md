@@ -324,8 +324,8 @@ time, and the times of the last ten games. The rules, the puzzle maker
 (`grade()` solves like a person to judge the difficulty) and the
 statistics are in `sudoku/logic.js`, tested in Node.
 
-**Word Bloom.** Seven letters: one in the middle of a flower, six as its
-petals. Find as many words as you can that use the middle letter and
+**Word Bloom.** Seven letters in a honeycomb: one in the middle, six
+around it. Find as many words as you can that use the middle letter and
 only these letters (each as often as you like), at least four letters
 long. One puzzle a day in German and one in English (DE/EN at the top,
 the choice is kept). German has Ä, Ö and Ü as letters of their own; ß is
@@ -337,8 +337,11 @@ names or abbreviations.
   Ranks go by the share of the puzzle's points: Beginner, Good start,
   Moving up, Good, Solid, Nice, Great, Amazing, Genius (70 %), and
   Perfect for every word.
-- Type on the flower or the keyboard (Enter, Backspace, Space shuffles).
-  The shuffle button reorders the petals; the counts button shows how
+- Type on the honeycomb or the keyboard (Enter, Backspace, Space
+  shuffles). A tapped letter gives a little and the phone buzzes briefly,
+  like its keyboard (where the browser allows it: not on iPhones); a word
+  that does not count shakes with a double buzz.
+  The shuffle button reorders the letters around the middle; the counts button shows how
   many words there are by first letter and length, and how many of them
   are still to find.
 - Meanings: in the list of your words (tap the words line), tap a word to

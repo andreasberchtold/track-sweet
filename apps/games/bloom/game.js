@@ -28,6 +28,14 @@ function playOf(store, lang, date, puzzle) {
   const p = store.get('plays', playId(lang, date));
   return p && p.letters === puzzle.code ? p : null;
 }
+/** A short buzz on a phone, like its keyboard (where the browser can; not on iPhones or computers). */
+function buzz(pattern = 8) {
+  try {
+    navigator.vibrate?.(pattern);
+  } catch {
+    // not allowed here
+  }
+}
 const nice = (w) => w.charAt(0) + w.slice(1).toLowerCase(); // KAMEL -> Kamel
 const langOf = (store) => (LANGS[store.setting('bloomLang', 'de')] ? store.setting('bloomLang', 'de') : 'de');
 const words = new Map(); // lang -> Promise of the word list
@@ -159,7 +167,7 @@ export function mount({ root, store, shell, today }) {
     );
     word.classList.toggle('is-empty', !typed);
 
-    // The bloom: the middle letter and six petals around it.
+    // The bloom: a honeycomb of seven hexagons, the middle letter in the middle one.
     const petal = (letter, i) => {
       const step = 360 / outer.length;
       const a = (-90 + i * step) * (Math.PI / 180);
@@ -168,10 +176,11 @@ export function mount({ root, store, shell, today }) {
         {
           class: 'wb-petal',
           type: 'button',
-          style: { left: `${50 + Math.cos(a) * 32}%`, top: `${50 + Math.sin(a) * 32}%`, '--turn': `${i * step}deg` },
+          style: { left: `${50 + Math.cos(a) * 34}%`, top: `${50 + Math.sin(a) * 34}%` },
           disabled: done,
           'aria-label': letter,
-          onclick: () => press(letter),
+          dataset: { letter },
+          onclick: () => (buzz(), press(letter)),
         },
         h('span', { class: 'wb-petal__shape', 'aria-hidden': 'true' }),
         h('span', { class: 'wb-petal__letter' }, letter),
@@ -180,7 +189,12 @@ export function mount({ root, store, shell, today }) {
     mountNodes(
       bloom,
       outer.map(petal),
-      h('button', { class: 'wb-centre', type: 'button', disabled: done, 'aria-label': `${puzzle.centre}, the letter every word needs`, onclick: () => press(puzzle.centre) }, puzzle.centre),
+      h(
+        'button',
+        { class: 'wb-centre', type: 'button', disabled: done, 'aria-label': `${puzzle.centre}, the letter every word needs`, dataset: { letter: puzzle.centre }, onclick: () => (buzz(), press(puzzle.centre)) },
+        h('span', { class: 'wb-petal__shape', 'aria-hidden': 'true' }),
+        h('span', { class: 'wb-centre__letter' }, puzzle.centre),
+      ),
     );
     bloom.classList.toggle('is-done', done);
 
@@ -189,8 +203,8 @@ export function mount({ root, store, shell, today }) {
       done
         ? h('button', { class: 'pa-btn pa-btn--primary', type: 'button', onclick: () => openWords() }, 'See all the words')
         : [
-            h('button', { class: 'pa-btn wb-act', type: 'button', 'aria-label': 'Delete a letter', onclick: erase }, icon(ICONS.erase)),
-            h('button', { class: 'pa-btn wb-act', type: 'button', 'aria-label': 'Shuffle the letters', onclick: shuffle }, icon(ICONS.shuffle)),
+            h('button', { class: 'pa-btn wb-act', type: 'button', 'aria-label': 'Delete a letter', onclick: () => (buzz(), erase()) }, icon(ICONS.erase)),
+            h('button', { class: 'pa-btn wb-act', type: 'button', 'aria-label': 'Shuffle the letters', onclick: () => (buzz(), shuffle()) }, icon(ICONS.shuffle)),
             h('button', { class: 'pa-btn pa-btn--primary wb-act wb-act--enter', type: 'button', onclick: submit, disabled: !answers }, 'Enter'),
           ],
       !done && h('button', { class: 'wb-reveal', type: 'button', onclick: reveal, disabled: !answers }, 'Show the solution'),
@@ -203,6 +217,9 @@ export function mount({ root, store, shell, today }) {
     if (revealed() || typed.length >= 24) return;
     typed += letter;
     draw();
+    // Feedback: the hexagon gives a little, the new letter pops in.
+    bloom.querySelector(`[data-letter="${letter}"]`)?.classList.add('is-pressed');
+    [...word.children].filter((el) => !el.classList.contains('wb-word__caret')).at(-1)?.classList.add('is-new');
   }
 
   function erase() {
@@ -251,6 +268,7 @@ export function mount({ root, store, shell, today }) {
   }
 
   function shake() {
+    buzz([15, 60, 15]);
     word.classList.remove('is-shaking');
     void word.offsetWidth;
     word.classList.add('is-shaking');

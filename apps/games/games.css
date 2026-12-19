@@ -4216,7 +4216,7 @@ body[data-game='sudoku'] .gm-game {
 }
 
 /* ---- Word Bloom -------------------------------------------------------------
-   The loud element is the bloom: a gold middle and six violet petals. The
+   The loud element is the honeycomb: a gold middle and six violet hexagons. The
    whole game fits the screen; the bloom takes the height that is left. */
 
 :root {
@@ -4483,6 +4483,9 @@ body[data-game='bloom'] .gm-game {
   translate: -50% -50%;
   display: grid;
   place-items: center;
+  /* Flat-topped hexagons that fit together like a honeycomb. */
+  width: 36.4%;
+  height: 31.5%;
   padding: 0;
   border: 0;
   background: none;
@@ -4491,52 +4494,94 @@ body[data-game='bloom'] .gm-game {
   touch-action: manipulation;
 }
 
-.wb-petal {
-  width: 31%;
-  height: 31%;
+.wb-centre {
+  left: 50%;
+  top: 50%;
 }
 
-/* The petal's shape points away from the middle; its letter stays upright. */
-.wb-petal__shape {
+/* The hexagon: an edge colour, and the fill a little inside it. */
+.wb-petal__shape,
+.wb-petal__shape::after {
   position: absolute;
-  inset: 0;
-  border-radius: 50% 50% 46% 46% / 60% 60% 40% 40%;
-  background: var(--wb-petal);
-  box-shadow: inset 0 0 0 2px var(--wb-petal-edge);
-  rotate: var(--turn);
-  transition:
-    scale 0.12s ease,
-    background 0.12s ease;
+  clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
 }
 
-.wb-petal__letter {
+.wb-petal__shape {
+  inset: 0;
+  background: var(--wb-petal-edge);
+  transition: scale 0.12s ease;
+}
+
+.wb-petal__shape::after {
+  content: '';
+  inset: 2px 2.5px;
+  background: var(--wb-petal);
+}
+
+.wb-centre .wb-petal__shape {
+  background: var(--wb-centre-edge);
+}
+
+.wb-centre .wb-petal__shape::after {
+  background: linear-gradient(170deg, var(--wb-centre) 55%, color-mix(in srgb, var(--wb-centre) 80%, var(--wb-centre-edge)));
+}
+
+.wb-petal__letter,
+.wb-centre__letter {
   position: relative;
   font: 700 calc(var(--size) * 0.1) / 1 var(--font-display);
   color: var(--wb-petal-ink);
 }
 
-.wb-centre {
-  left: 50%;
-  top: 50%;
-  width: 34%;
-  height: 34%;
-  border-radius: 50%;
-  background: radial-gradient(circle at 50% 40%, var(--wb-centre) 55%, var(--wb-centre-edge));
-  box-shadow: 0 0 0 4px var(--bg);
+.wb-centre__letter {
+  font-weight: 800;
   color: var(--wb-centre-ink);
-  font: 800 calc(var(--size) * 0.12) / 1 var(--font-display);
-  transition: scale 0.12s ease;
 }
 
-.wb-petal:active .wb-petal__shape,
-.wb-centre:active {
+:is(.wb-petal, .wb-centre):active .wb-petal__shape {
   scale: 0.92;
 }
 
-.wb-petal:focus-visible .wb-petal__shape,
-.wb-centre:focus-visible {
-  outline: 3px solid var(--accent);
-  outline-offset: 2px;
+/* Focus: the hexagon in the accent colour (an outline would be square). */
+:is(.wb-petal, .wb-centre):focus-visible {
+  outline: none;
+}
+
+:is(.wb-petal, .wb-centre):focus-visible .wb-petal__shape {
+  background: var(--accent);
+}
+
+/* A letter pressed: the hexagon gives a little and lights up; the letter pops into the word. */
+.is-pressed .wb-petal__shape {
+  animation: wb-press 0.22s ease-out;
+}
+
+.is-pressed .wb-petal__shape::after {
+  animation: wb-light 0.22s ease-out;
+}
+
+.wb-word .is-new {
+  display: inline-block;
+  animation: wb-pop 0.16s ease-out;
+}
+
+@keyframes wb-press {
+  40% {
+    scale: 0.88;
+  }
+}
+
+@keyframes wb-light {
+  40% {
+    filter: brightness(1.15) saturate(1.2);
+  }
+}
+
+@keyframes wb-pop {
+  from {
+    scale: 1.35;
+    opacity: 0.4;
+  }
 }
 
 .wb-bloom.is-shuffling .wb-petal__letter {
@@ -4764,23 +4809,18 @@ body[data-game='bloom'] .gm-game {
   color: var(--ink-2);
 }
 
-/* The card: a little bloom. */
+/* The card: a little honeycomb. */
 .gm-card--bloom::before {
-  border-radius: 50%;
-  background:
-    radial-gradient(circle at 50% 50%, #f4b740 0 8px, transparent 9px),
-    radial-gradient(circle at 50% 17%, #b9acef 0 7px, transparent 8px),
-    radial-gradient(circle at 79% 33%, #b9acef 0 7px, transparent 8px),
-    radial-gradient(circle at 79% 67%, #b9acef 0 7px, transparent 8px),
-    radial-gradient(circle at 50% 83%, #b9acef 0 7px, transparent 8px),
-    radial-gradient(circle at 21% 67%, #b9acef 0 7px, transparent 8px),
-    radial-gradient(circle at 21% 33%, #b9acef 0 7px, transparent 8px),
-    transparent;
+  border-radius: 0;
+  background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'><polygon points='30.6,24.0 27.3,29.7 20.7,29.7 17.4,24.0 20.7,18.3 27.3,18.3' fill='%23f4b740'/><polygon points='30.6,11.4 27.3,17.1 20.7,17.1 17.4,11.4 20.7,5.7 27.3,5.7' fill='%23b9acef'/><polygon points='41.5,17.7 38.2,23.4 31.6,23.4 28.3,17.7 31.6,12.0 38.2,12.0' fill='%23b9acef'/><polygon points='41.5,30.3 38.2,36.0 31.6,36.0 28.3,30.3 31.6,24.6 38.2,24.6' fill='%23b9acef'/><polygon points='30.6,36.6 27.3,42.3 20.7,42.3 17.4,36.6 20.7,30.9 27.3,30.9' fill='%23b9acef'/><polygon points='19.7,30.3 16.4,36.0 9.8,36.0 6.5,30.3 9.8,24.6 16.4,24.6' fill='%23b9acef'/><polygon points='19.7,17.7 16.4,23.4 9.8,23.4 6.5,17.7 9.8,12.0 16.4,12.0' fill='%23b9acef'/></svg>") center / contain no-repeat;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .wb-word__caret,
   .wb-bloom.is-shuffling .wb-petal__letter,
+  .is-pressed .wb-petal__shape,
+  .is-pressed .wb-petal__shape::after,
+  .wb-word .is-new,
   .wb-word.is-shaking {
     animation: none;
   }

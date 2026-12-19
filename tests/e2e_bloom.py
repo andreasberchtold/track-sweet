@@ -94,6 +94,7 @@ def main():
             context = browser.new_context(viewport={"width": 390, "height": 760}, device_scale_factor=2, reduced_motion="reduce")
             context.route("**/site.config.js", lambda r: r.fulfill(content_type="text/javascript", body=demo_config))
             context.route("https://de.wiktionary.org/**", wiktionary)
+            context.add_init_script("navigator.vibrate = (p) => ((window.__buzz ??= []).push(p), true);")
             page = context.new_page()
             page.clock.set_fixed_time(datetime.fromisoformat(f"{DAY}T10:00:00"))
             page.on("console", lambda m: errors.append(m.text) if m.type == "error" and "ERR_FAILED" not in m.text else None)
@@ -134,8 +135,13 @@ def main():
             enter(page, first)
             expect(page.locator(".wb-found__count")).to_have_text(f"1 of {len(de['answers'])}")
             second = next(w for w in de["answers"] if w not in de["blooms"] and w != first)
+            assert page.evaluate("window.__buzz.length") == 4  # the mistakes above: a double buzz each
+            page.evaluate("window.__buzz = []")
             for c in second:
                 (page.locator(".wb-centre") if c == de["centre"] else page.locator(".wb-petal", has_text=c)).click()
+            assert page.evaluate("window.__buzz.length") == len(second), "a tap buzzes like a keyboard"
+            expect(page.locator(f".wb-petal[data-letter='{second[-1]}'].is-pressed, .wb-centre[data-letter='{second[-1]}'].is-pressed")).to_have_count(1)
+            expect(page.locator(".wb-word .is-new")).to_have_count(1)
             page.get_by_role("button", name="Enter").click()
             bloom = de["blooms"][0]
             enter(page, bloom)
