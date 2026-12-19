@@ -32,7 +32,7 @@ apps/
   games/               Games: a start screen for small games
     daily-word/          a five-letter word to guess every day
     sudoku/              the classic number puzzle, four difficulties
-    bloom/               Word Bloom: words from six letters, German and English
+    bloom/               Word Bloom: words from seven letters, German and English
     town/                Pocket Town, a 3D city builder in real time
     arena/               3D action RPG: five worlds, gear, bosses
       worlds/              one file per world, loaded when you go there
@@ -324,7 +324,7 @@ time, and the times of the last ten games. The rules, the puzzle maker
 (`grade()` solves like a person to judge the difficulty) and the
 statistics are in `sudoku/logic.js`, tested in Node.
 
-**Word Bloom.** Six letters: one in the middle of a flower, five as its
+**Word Bloom.** Seven letters: one in the middle of a flower, six as its
 petals. Find as many words as you can that use the middle letter and
 only these letters (each as often as you like), at least four letters
 long. One puzzle a day in German and one in English (DE/EN at the top,
@@ -332,8 +332,8 @@ the choice is kept). German has Ä, Ö and Ü as letters of their own; ß is
 written SS. Only dictionary entries count: no plurals or other forms, no
 names or abbreviations.
 
-- Points: 1 for a four-letter word, one per letter for longer ones, and 6
-  more for a word with all six letters (a "bloom", marked in the lists).
+- Points: 1 for a four-letter word, one per letter for longer ones, and 7
+  more for a word with all seven letters (a "bloom", marked in the lists).
   Ranks go by the share of the puzzle's points: Beginner, Good start,
   Moving up, Good, Solid, Nice, Great, Amazing, Genius (70 %), and
   Perfect for every word.
@@ -361,8 +361,8 @@ names or abbreviations.
   the single words of OpenThesaurus, less the plurals it lists, checked
   with the igerman98 hunspell rules. English: the base forms of the en_US
   hunspell dictionary that WordNet or the 50,000 most used words know.
-  Each puzzle has a well-known word with all six letters and 10 to 80
-  words; no letter set comes back within a year. Sources and licences in
+  Each puzzle has a well-known word with all seven letters and about 15
+  to 110 words; no letter set comes back within a year. Sources and licences in
   `bloom/LICENSE-words.txt`. Rules in `bloom/logic.js`, tested in Node.
 
 **Pocket Town** (3D city builder). Full screen. A small modern town that

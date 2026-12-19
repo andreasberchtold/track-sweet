@@ -4216,7 +4216,7 @@ body[data-game='sudoku'] .gm-game {
 }
 
 /* ---- Word Bloom -------------------------------------------------------------
-   The loud element is the bloom: a gold middle and five violet petals. The
+   The loud element is the bloom: a gold middle and six violet petals. The
    whole game fits the screen; the bloom takes the height that is left. */
 
 :root {
@@ -4492,8 +4492,8 @@ body[data-game='bloom'] .gm-game {
 }
 
 .wb-petal {
-  width: 33%;
-  height: 33%;
+  width: 31%;
+  height: 31%;
 }
 
 /* The petal's shape points away from the middle; its letter stays upright. */
@@ -4769,11 +4769,12 @@ body[data-game='bloom'] .gm-game {
   border-radius: 50%;
   background:
     radial-gradient(circle at 50% 50%, #f4b740 0 8px, transparent 9px),
-    radial-gradient(circle at 50% 18%, #b9acef 0 8px, transparent 9px),
-    radial-gradient(circle at 81% 40%, #b9acef 0 8px, transparent 9px),
-    radial-gradient(circle at 69% 77%, #b9acef 0 8px, transparent 9px),
-    radial-gradient(circle at 31% 77%, #b9acef 0 8px, transparent 9px),
-    radial-gradient(circle at 19% 40%, #b9acef 0 8px, transparent 9px),
+    radial-gradient(circle at 50% 17%, #b9acef 0 7px, transparent 8px),
+    radial-gradient(circle at 79% 33%, #b9acef 0 7px, transparent 8px),
+    radial-gradient(circle at 79% 67%, #b9acef 0 7px, transparent 8px),
+    radial-gradient(circle at 50% 83%, #b9acef 0 7px, transparent 8px),
+    radial-gradient(circle at 21% 67%, #b9acef 0 7px, transparent 8px),
+    radial-gradient(circle at 21% 33%, #b9acef 0 7px, transparent 8px),
     transparent;
 }
 

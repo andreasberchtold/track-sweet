@@ -21,7 +21,7 @@ Writes apps/games/bloom/words-de.js, words-en.js and puzzles.js.
 
 Words: dictionary entries only (no plurals or other inflected forms), at
 least four letters, without names, abbreviations or offensive words, and
-only those that can ever be played (no more than six different letters).
+only those that can ever be played (no more than seven different letters).
 German: the single words of OpenThesaurus (its entries are base forms),
 less plurals it lists on their own (checked against the hunspell rules),
 with ß written as SS and Ä, Ö, Ü as letters of their own. English: the
@@ -30,7 +30,7 @@ thesaurus has them or they are among the 50,000 most used words (which
 leaves out abbreviations like ATTN or ENCL).
 
 Puzzles: one per day and language from FIRST_DAY on, for YEARS years:
-six letters (one in the middle, five around it) that a well-known word uses
+seven letters (one in the middle, six around it) that a well-known word uses
 all of, with a fair number of well-known words (every word in the list
 counts, rare ones too), and no letter set used twice within a year.
 """
@@ -55,8 +55,9 @@ BLOCK = {
 }
 OFFENSIVE = re.compile(r'vulgär|derb|abwertend|beleidigend|Schimpfwort|diskriminierend|menschenverachtend')
 COMMON = 30000  # the most frequent words count as well known
-RANGE = {'en': (12, 40), 'de': (10, 35)}  # well-known words per puzzle
-MAX_WORDS = 80  # all words per puzzle
+LETTERS = 7  # one in the middle, six around it
+RANGE = {'en': (15, 50), 'de': (12, 45)}  # well-known words per puzzle
+MAX_WORDS = 110  # all words per puzzle
 
 
 def german(th_path, dic_path):
@@ -158,7 +159,7 @@ def english(dic_path, th_path, freq_path):
 
 def playable(words, lang):
     block = {w.upper() for ws in BLOCK.values() for w in ws}  # both lists: German has English swear words too
-    return sorted(w for w in words if len(set(w)) <= 6 and w not in block)
+    return sorted(w for w in words if len(set(w)) <= LETTERS and w not in block)
 
 
 def frequent(path):
@@ -172,7 +173,7 @@ def frequent(path):
 
 def puzzles(words, lang, days, common):
     low, high = RANGE[lang]
-    sets = sorted({''.join(sorted(set(w))) for w in words if len(set(w)) == 6 and w in common})
+    sets = sorted({''.join(sorted(set(w))) for w in words if len(set(w)) == LETTERS and w in common})
     by_letters = {}
     for w in words:
         by_letters.setdefault(frozenset(w), []).append(w)
@@ -225,7 +226,7 @@ def main():
     plan = {lang: puzzles(words, lang, days, common[lang]) for lang, words in lists.items()}
     (OUT / 'puzzles.js').write_text(
         '// Word Bloom: the letters of each day\'s puzzle, one per language, from\n'
-        f'// FIRST_DAY on: the letter in the middle first, then the five around it.\n'
+        f'// FIRST_DAY on: the letter in the middle first, then the six around it.\n'
         '// Made by scripts/word-bloom-lists.py.\n'
         f"export const FIRST_DAY = '{FIRST_DAY.isoformat()}';\n"
         + ''.join(f"export const {lang.upper()} = '{' '.join(p)}';\n" for lang, p in plan.items()),

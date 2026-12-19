@@ -24,7 +24,7 @@ const GAMES = [
   {
     id: 'bloom',
     name: 'Word Bloom',
-    blurb: 'Find as many words as you can from six letters, in German and English. A new bloom every day.',
+    blurb: 'Find as many words as you can from seven letters, in German and English. A new bloom every day.',
     load: () => import('./bloom/game.js'),
   },
   {

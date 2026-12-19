@@ -1,13 +1,13 @@
 // Word Bloom: the rules, without any screens.
 //
-// Every day has one puzzle per language (puzzles.js): six letters, one in
-// the middle and five around it. Words have at least four letters, always
-// use the middle letter, and use only the six letters (each as often as you
+// Every day has one puzzle per language (puzzles.js): seven letters, one in
+// the middle and six around it. Words have at least four letters, always
+// use the middle letter, and use only the seven letters (each as often as you
 // like). Only dictionary entries count (word lists in words-de.js and
 // words-en.js). German has Ä, Ö and Ü as letters of their own; ß is written SS.
 //
 // Points: a four-letter word gives 1, a longer word one per letter, and a
-// word with all six letters (a "bloom") 6 more. Ranks go by the share of all
+// word with all seven letters (a "bloom") 7 more. Ranks go by the share of all
 // the points a puzzle has.
 
 import { DE, EN, FIRST_DAY } from './puzzles.js';
@@ -52,12 +52,12 @@ export function daysUpTo(today) {
 
 export const firstDay = FIRST_DAY;
 
-/** The puzzle of a day: { number, centre, outer: [5 letters], letters: Set }. */
+/** The puzzle of a day: { number, code (its letters, the middle one first), centre, outer: [6 letters], letters: Set }. */
 export function puzzleFor(iso, lang) {
   const plan = PLANS[lang] ?? PLANS.en;
   const index = dayIndex(iso);
   const code = [...plan[((index % plan.length) + plan.length) % plan.length]];
-  return { number: index + 1, centre: code[0], outer: code.slice(1), letters: new Set(code) };
+  return { number: index + 1, code: code.join(''), centre: code[0], outer: code.slice(1), letters: new Set(code) };
 }
 
 /** Typed text as letters of the game: upper case, ß as SS, nothing else. */
@@ -76,11 +76,11 @@ export function answersFor(puzzle, words) {
   return list.filter((w) => fits(w, puzzle)).sort((a, b) => a.localeCompare(b, 'de'));
 }
 
-/** A word with every one of the six letters. */
+/** A word with every one of the letters. */
 export const isBloom = (word, puzzle) => [...puzzle.letters].every((c) => word.includes(c));
 
 export function points(word, puzzle) {
-  return (word.length === MIN_LENGTH ? 1 : word.length) + (isBloom(word, puzzle) ? 6 : 0);
+  return (word.length === MIN_LENGTH ? 1 : word.length) + (isBloom(word, puzzle) ? puzzle.letters.size : 0);
 }
 
 export const total = (words, puzzle) => words.reduce((n, w) => n + points(w, puzzle), 0);

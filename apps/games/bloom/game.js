@@ -19,10 +19,15 @@ const ICONS = {
   shuffle: 'M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5',
   erase: 'M21 5H9l-6 7 6 7h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1ZM17 9l-6 6M11 9l6 6',
 };
-const SAYS = { short: `Too short: at least ${MIN_LENGTH} letters`, letters: 'Only the six letters', found: 'Already found', unknown: 'Not in the word list' };
+const SAYS = { short: `Too short: at least ${MIN_LENGTH} letters`, letters: 'Only the seven letters', found: 'Already found', unknown: 'Not in the word list' };
 const PRAISE = ['Good', 'Nice', 'Great', 'Lovely', 'Superb'];
 
 const playId = (lang, date) => `${GAME}-${lang}-${date}`;
+/** The saved play of a puzzle, if it was made for these letters (the puzzles once had six). */
+function playOf(store, lang, date, puzzle) {
+  const p = store.get('plays', playId(lang, date));
+  return p && p.letters === puzzle.code ? p : null;
+}
 const nice = (w) => w.charAt(0) + w.slice(1).toLowerCase(); // KAMEL -> Kamel
 const langOf = (store) => (LANGS[store.setting('bloomLang', 'de')] ? store.setting('bloomLang', 'de') : 'de');
 const words = new Map(); // lang -> Promise of the word list
@@ -36,7 +41,7 @@ const dayLabel = (iso, today) => (iso === today ? 'Today' : new Date(`${iso}T12:
 
 export function summary({ store, today }) {
   const parts = Object.keys(LANGS).map((lang) => {
-    const p = store.get('plays', playId(lang, today));
+    const p = playOf(store, lang, today, puzzleFor(today, lang));
     const name = lang.toUpperCase();
     if (p?.revealed) return `${name}: solution shown`;
     if (!p?.found?.length) return `${name}: not started`;
@@ -66,7 +71,7 @@ export function mount({ root, store, shell, today }) {
   const play = h('div', { class: 'wb' }, top, rank, found, word, h('div', { class: 'wb-bloomwrap' }, bloom), actions, live);
   mountNodes(root, play);
 
-  const record = () => store.get('plays', playId(lang, date)) ?? null;
+  const record = () => playOf(store, lang, date, puzzle);
   const foundSet = () => new Set(record()?.found ?? []);
   const revealed = () => Boolean(record()?.revealed);
 
@@ -154,15 +159,16 @@ export function mount({ root, store, shell, today }) {
     );
     word.classList.toggle('is-empty', !typed);
 
-    // The bloom: the middle letter and five petals around it.
+    // The bloom: the middle letter and six petals around it.
     const petal = (letter, i) => {
-      const a = (-90 + i * 72) * (Math.PI / 180);
+      const step = 360 / outer.length;
+      const a = (-90 + i * step) * (Math.PI / 180);
       return h(
         'button',
         {
           class: 'wb-petal',
           type: 'button',
-          style: { left: `${50 + Math.cos(a) * 31}%`, top: `${50 + Math.sin(a) * 31}%`, '--turn': `${i * 72}deg` },
+          style: { left: `${50 + Math.cos(a) * 32}%`, top: `${50 + Math.sin(a) * 32}%`, '--turn': `${i * step}deg` },
           disabled: done,
           'aria-label': letter,
           onclick: () => press(letter),
@@ -228,7 +234,7 @@ export function mount({ root, store, shell, today }) {
     const list = [...have, typed];
     const score = (record()?.score ?? 0) + result.points;
     const max = total(answers, puzzle);
-    store.put('plays', { id: playId(lang, date), game: GAME, lang, date, found: list, score, max, count: answers.length, revealed: false, updatedAt: new Date().toISOString() });
+    store.put('plays', { id: playId(lang, date), game: GAME, lang, date, letters: puzzle.code, found: list, score, max, count: answers.length, revealed: false, updatedAt: new Date().toISOString() });
     const rk = rankOf(score, max, list.length === answers.length);
     const praise = result.bloom ? 'Bloom!' : PRAISE[Math.min(PRAISE.length - 1, typed.length - MIN_LENGTH)];
     say(`${praise} +${result.points}${rk.index > before ? `. You reached ${rk.name}` : ''}`);
@@ -255,7 +261,7 @@ export function mount({ root, store, shell, today }) {
     const ok = await shell.confirm({ title: 'Show the solution?', message: 'You see every word of this puzzle, and it is finished: no more words can be added.', confirmLabel: 'Show the solution' });
     if (!ok || !alive) return;
     const r = record();
-    store.put('plays', { id: playId(lang, date), game: GAME, lang, date, found: r?.found ?? [], score: r?.score ?? 0, max: total(answers, puzzle), count: answers.length, revealed: true, updatedAt: new Date().toISOString() });
+    store.put('plays', { id: playId(lang, date), game: GAME, lang, date, letters: puzzle.code, found: r?.found ?? [], score: r?.score ?? 0, max: total(answers, puzzle), count: answers.length, revealed: true, updatedAt: new Date().toISOString() });
     typed = '';
     draw();
     openWords();
@@ -285,7 +291,7 @@ export function mount({ root, store, shell, today }) {
       body: h(
         'div',
         { class: 'wb-sheet' },
-        h('p', { class: 'pa-muted' }, revealed() ? `You found ${have.size} of ${answers?.length ?? 0}. Words with all six letters are marked. Tap a word for its meaning.` : have.size ? `${have.size} so far. Words with all six letters are marked. Tap a word for its meaning.` : 'No words yet.'),
+        h('p', { class: 'pa-muted' }, revealed() ? `You found ${have.size} of ${answers?.length ?? 0}. Words with all seven letters are marked. Tap a word for its meaning.` : have.size ? `${have.size} so far. Words with all seven letters are marked. Tap a word for its meaning.` : 'No words yet.'),
         all.length > 0 &&
           h(
             'ul',
@@ -305,7 +311,7 @@ export function mount({ root, store, shell, today }) {
                     },
                   },
                   nice(w),
-                  isBloom(w, puzzle) ? h('span', { class: 'wb-list__mark', 'aria-label': ', all six letters' }, ' ✿') : null,
+                  isBloom(w, puzzle) ? h('span', { class: 'wb-list__mark', 'aria-label': ', all seven letters' }, ' ✿') : null,
                 ),
               ),
             ),
@@ -381,7 +387,7 @@ export function mount({ root, store, shell, today }) {
       body: h(
         'div',
         { class: 'wb-sheet' },
-        h('p', { class: 'pa-muted' }, `${left} of ${answers.length} words left to find, ${bloomsLeft} of ${blooms.length} with all six letters. Rows: the first letter; columns: the length. A tick: all found.`),
+        h('p', { class: 'pa-muted' }, `${left} of ${answers.length} words left to find, ${bloomsLeft} of ${blooms.length} with all seven letters. Rows: the first letter; columns: the length. A tick: all found.`),
         h(
           'table',
           { class: 'wb-counts' },
@@ -406,7 +412,7 @@ export function mount({ root, store, shell, today }) {
   /** Earlier puzzles of this language: open ones can be played on, solved ones looked at. */
   function openArchive() {
     if (document.querySelector('dialog[open]')) return;
-    const plays = store.list('plays').filter((p) => p.game === GAME && p.lang === lang);
+    const plays = store.list('plays').filter((p) => p.game === GAME && p.lang === lang && p.letters === puzzleFor(p.date, lang).code);
     const byDate = new Map(plays.map((p) => [p.date, p]));
     const s = stats(plays, today);
     const panel = shell.sheet({
@@ -468,7 +474,7 @@ export function mount({ root, store, shell, today }) {
       const letters = clean(event.key);
       if (!letters) return;
       if ([...letters].every((c) => puzzle.letters.has(c))) for (const c of letters) press(c);
-      else shake(); // not one of the six
+      else shake(); // not one of the seven
     }
   }
   window.addEventListener('keydown', onKey);
