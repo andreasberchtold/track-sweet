@@ -28,6 +28,66 @@ function playOf(store, lang, date, puzzle) {
   const p = store.get('plays', playId(lang, date));
   return p && p.letters === puzzle.code ? p : null;
 }
+const PARTY = ['#f4b740', '#ffd57e', '#7b5cf0', '#b9acef', '#ff6f91', '#4fd1a5', '#5cc8ff'];
+
+/** Confetti shot up and out of a rectangle (the honeycomb), falling over the screen for under three seconds. */
+function confetti(canvas, from) {
+  const ratio = Math.min(2, window.devicePixelRatio || 1);
+  const w = window.innerWidth;
+  const hgt = window.innerHeight;
+  canvas.width = w * ratio;
+  canvas.height = hgt * ratio;
+  const g = canvas.getContext('2d');
+  if (!g) return;
+  g.scale(ratio, ratio);
+  const cx = from.left + from.width / 2;
+  const cy = from.top + from.height / 2;
+  const bits = Array.from({ length: 160 }, () => {
+    const a = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.3;
+    const v = 6 + Math.random() * 9;
+    return {
+      x: cx + (Math.random() - 0.5) * from.width * 0.4,
+      y: cy + (Math.random() - 0.5) * from.height * 0.4,
+      vx: Math.cos(a) * v,
+      vy: Math.sin(a) * v - 3,
+      size: 5 + Math.random() * 6,
+      turn: Math.random() * Math.PI,
+      spin: (Math.random() - 0.5) * 0.4,
+      colour: PARTY[Math.floor(Math.random() * PARTY.length)],
+      round: Math.random() < 0.3,
+    };
+  });
+  const start = performance.now();
+  let last = start;
+  const frame = (now) => {
+    const dt = Math.min(2, (now - last) / 16.7);
+    last = now;
+    const age = (now - start) / 1000;
+    g.clearRect(0, 0, w, hgt);
+    g.globalAlpha = Math.max(0, Math.min(1, (2.8 - age) / 0.6));
+    for (const b of bits) {
+      b.vy += 0.32 * dt;
+      b.vx *= 0.985 ** dt;
+      b.vy *= 0.985 ** dt;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.turn += b.spin * dt;
+      g.save();
+      g.translate(b.x, b.y);
+      g.rotate(b.turn);
+      g.fillStyle = b.colour;
+      if (b.round) {
+        g.beginPath();
+        g.arc(0, 0, b.size / 2.4, 0, Math.PI * 2);
+        g.fill();
+      } else g.fillRect(-b.size / 2, -b.size / 4, b.size, b.size / 2 + Math.abs(Math.sin(b.turn)) * b.size * 0.4);
+      g.restore();
+    }
+    if (age < 2.8 && canvas.isConnected) requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
 /** A short buzz on a phone, like its keyboard (where the browser can; not on iPhones or computers). */
 function buzz(pattern = 8) {
   try {
@@ -176,7 +236,7 @@ export function mount({ root, store, shell, today }) {
         {
           class: 'wb-petal',
           type: 'button',
-          style: { left: `${50 + Math.cos(a) * 34}%`, top: `${50 + Math.sin(a) * 34}%` },
+          style: { left: `${50 + Math.cos(a) * 34}%`, top: `${50 + Math.sin(a) * 34}%`, '--i': String(i + 1) },
           disabled: done,
           'aria-label': letter,
           dataset: { letter },
@@ -254,12 +314,44 @@ export function mount({ root, store, shell, today }) {
     store.put('plays', { id: playId(lang, date), game: GAME, lang, date, letters: puzzle.code, found: list, score, max, count: answers.length, revealed: false, updatedAt: new Date().toISOString() });
     const rk = rankOf(score, max, list.length === answers.length);
     const praise = result.bloom ? 'Bloom!' : PRAISE[Math.min(PRAISE.length - 1, typed.length - MIN_LENGTH)];
-    say(`${praise} +${result.points}${rk.index > before ? `. You reached ${rk.name}` : ''}`);
+    const message = `${praise} +${result.points}${rk.index > before ? `. You reached ${rk.name}` : ''}`;
+    const bloomed = result.bloom && typed;
     typed = '';
     draw();
+    if (bloomed) party(bloomed, result.points, rk.index > before ? rk.name : null, message);
+    else say(message);
     word.classList.remove('is-good');
     void word.offsetWidth;
     word.classList.add('is-good');
+  }
+
+  /** A word with all seven letters: confetti from the honeycomb, a wave through it, a banner, a happy buzz. */
+  function party(w, gained, reached, message) {
+    live.textContent = message;
+    buzz([30, 40, 30, 40, 90]);
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    play.querySelector('.wb-party')?.remove();
+    const canvas = h('canvas', { class: 'wb-party__confetti', 'aria-hidden': 'true' });
+    const banner = h(
+      'div',
+      { class: 'wb-party__banner', 'aria-hidden': 'true' },
+      h('span', { class: 'wb-party__title' }, 'Bloom!'),
+      h('span', { class: 'wb-party__word' }, nice(w)),
+      h('span', { class: 'wb-party__points' }, `+${gained} points${reached ? ` · ${reached}` : ''}`),
+    );
+    const layer = h('div', { class: 'wb-party' }, canvas, banner);
+    play.append(layer);
+    if (!still) {
+      bloom.classList.remove('is-party');
+      void bloom.offsetWidth;
+      bloom.classList.add('is-party');
+      confetti(canvas, bloom.getBoundingClientRect());
+    }
+    setTimeout(() => {
+      layer.classList.add('is-leaving');
+      bloom.classList.remove('is-party');
+    }, 2400);
+    setTimeout(() => layer.remove(), 2900);
   }
 
   function say(message) {

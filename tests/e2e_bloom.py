@@ -145,7 +145,11 @@ def main():
             page.get_by_role("button", name="Enter").click()
             bloom = de["blooms"][0]
             enter(page, bloom)
-            expect(page.locator(".pa-toast").last).to_contain_text(f"Bloom! +{de['points'][bloom]}")
+            party = page.locator(".wb-party__banner")  # a party instead of a small message
+            expect(party).to_contain_text("Bloom!")
+            expect(party).to_contain_text(bloom.capitalize())
+            expect(party).to_contain_text(f"+{de['points'][bloom]} points")
+            expect(page.locator(".wb-party")).to_have_count(0, timeout=5000)  # and gone again
             enter(page, first)
             expect(page.locator(".pa-toast").last).to_have_text("Already found")
             score = de["points"][first] + de["points"][second] + de["points"][bloom]
@@ -246,6 +250,13 @@ def main():
             page.goto(BASE + "#bloom")
             expect(page.locator(".wb-centre")).to_have_text(de["centre"])
             no_scroll(page)
+            # With motion: confetti and a wave through the honeycomb.
+            enter(page, de["blooms"][0])
+            expect(page.locator(".wb-party__confetti")).to_have_count(1)
+            expect(page.locator(".wb-bloom.is-party")).to_have_count(1)
+            page.wait_for_timeout(500)
+            shot(page, "5-party")
+            expect(page.locator(".wb-party")).to_have_count(0, timeout=5000)
             shot(page, "5-computer")
             context.close()
             browser.close()

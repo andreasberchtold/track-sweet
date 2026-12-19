@@ -340,7 +340,10 @@ names or abbreviations.
 - Type on the honeycomb or the keyboard (Enter, Backspace, Space
   shuffles). A tapped letter gives a little and the phone buzzes briefly,
   like its keyboard (where the browser allows it: not on iPhones); a word
-  that does not count shakes with a double buzz.
+  that does not count shakes with a double buzz. A word with all seven
+  letters gets a party: confetti from the honeycomb, a wave through its
+  hexagons, a "Bloom!" banner with the word and points, and a happy buzz
+  (only the banner when the device asks for less motion).
   The shuffle button reorders the letters around the middle; the counts button shows how
   many words there are by first letter and length, and how many of them
   are still to find.
