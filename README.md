@@ -341,6 +341,12 @@ names or abbreviations.
   The shuffle button reorders the petals; the counts button shows how
   many words there are by first letter and length, and how many of them
   are still to find.
+- Meanings: in the list of your words (tap the words line), tap a word to
+  see what it means, looked up on Wiktionary when you ask (German words
+  on the German Wiktionary, or the English one's German entry if it has
+  none; English words on the English Wiktionary), with a link to the
+  page. A word written with SS shows both spellings if both exist
+  (MASSE: Masse and Maße). Needs a connection; `bloom/define.js`.
 - Earlier puzzles (the calendar button), from puzzle #1 on 1 December 2026:
   play on as long as you have not looked at the solution; "Show the
   solution" lists every word (the missed ones greyed) and ends that

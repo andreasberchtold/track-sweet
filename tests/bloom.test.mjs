@@ -98,3 +98,78 @@ test('word bloom: counts by first letter and length, shuffling and statistics', 
   ];
   assert.deepEqual(B.stats(plays, '2026-12-10'), { played: 2, words: 3, genius: 1, perfect: 1, streak: 2 });
 });
+
+import { cleanWiki, define, germanMeanings, germanTitles } from '../apps/games/bloom/define.js';
+
+const KAMEL = `== Kamel ({{Sprache|Deutsch}}) ==
+=== {{Wortart|Substantiv|Deutsch}}, {{n}} ===
+
+{{Deutsch Substantiv Übersicht
+|Genus=n
+|Nominativ Singular=Kamel
+}}
+
+{{Worttrennung}}
+:Ka·mel, {{Pl.}} Ka·me·le
+
+{{Bedeutungen}}
+:[1] {{K|Zoologie}} großes [[Paarhufer|paarhufiges]] [[Säugetier]] mit einem oder zwei [[Höcker]]n<ref>{{Ref-Duden|Kamel}}</ref>
+:[2] {{ugs.|:}} [[dumm]]er [[Mensch]]
+::[2a] a sub-point
+<!-- a note -->
+
+{{Herkunft}}
+:von lateinisch ''camelus''
+
+== Kamel ({{Sprache|Englisch}}) ==
+=== {{Wortart|Substantiv|Englisch}} ===
+{{Bedeutungen}}
+:[1] not this one
+`;
+
+test('word bloom meanings: German Wiktionary wiki text as plain meanings', () => {
+  assert.deepEqual(germanMeanings(KAMEL), [{ kind: 'Substantiv', senses: ['Zoologie: großes paarhufiges Säugetier mit einem oder zwei Höckern', 'umgangssprachlich: dummer Mensch'] }]);
+  assert.equal(cleanWiki("{{K|ugs.|ft=salopp}} ''sehr'' [[schnell]] [https://example.org laufen]"), 'umgangssprachlich: sehr schnell laufen');
+  assert.equal(cleanWiki('{{L|Haus|Häuser}} und {{Unbekannt|x}} Gärten'), 'Häuser und Gärten');
+  assert.deepEqual(germanMeanings('== X ({{Sprache|Englisch}}) ==\n{{Bedeutungen}}\n:[1] nope'), []);
+  assert.deepEqual(germanTitles('KAMEL'), ['Kamel', 'kamel']);
+  assert.deepEqual(germanTitles('MASSE'), ['Masse', 'masse', 'Maße', 'maße']);
+});
+
+const reply = (status, body) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
+
+test('word bloom meanings: looked up once, German first, the English Wiktionary as a fallback', async () => {
+  const asked = [];
+  const fetcher = (url) => {
+    asked.push(url);
+    if (url.includes('de.wiktionary.org')) {
+      if (url.includes('Kamel')) return reply(200, { query: { pages: [{ title: 'kamel', missing: true }, { title: 'Kamel', revisions: [{ slots: { main: { content: KAMEL } } }] }] } });
+      return reply(200, { query: { pages: [{ title: 'Quark', missing: true }] } });
+    }
+    if (url.endsWith('/Quark')) return reply(200, { de: [{ partOfSpeech: 'Noun', definitions: [{ definition: 'curd <i>cheese</i>' }] }], en: [{ partOfSpeech: 'Noun', definitions: [{ definition: 'a particle' }] }] });
+    if (url.endsWith('/meander')) return reply(200, { en: [{ partOfSpeech: 'Verb', definitions: [{ definition: 'To wind or turn in its course.' }, { definition: '' }] }] });
+    return reply(404, {});
+  };
+  const kamel = await define('KAMEL', 'de', fetcher);
+  assert.equal(kamel.length, 1);
+  assert.equal(kamel[0].title, 'Kamel');
+  assert.equal(kamel[0].url, 'https://de.wiktionary.org/wiki/Kamel');
+  assert.equal(kamel[0].groups[0].senses.length, 2);
+  await define('KAMEL', 'de', fetcher);
+  assert.equal(asked.length, 1); // kept for the visit
+  const quark = await define('QUARK', 'de', fetcher);
+  assert.deepEqual(quark[0].groups, [{ kind: 'Noun', senses: ['curd cheese'] }]); // the German entry of the English Wiktionary
+  assert.match(quark[0].url, /en\.wiktionary\.org\/wiki\/Quark#German$/);
+  const meander = await define('MEANDER', 'en', fetcher);
+  assert.deepEqual(meander[0].groups, [{ kind: 'Verb', senses: ['To wind or turn in its course.'] }]);
+  assert.deepEqual(await define('XYZZY', 'en', fetcher), []);
+  // Offline: an error, and the next try asks again.
+  let calls = 0;
+  const offline = () => {
+    calls += 1;
+    return Promise.reject(new Error('offline'));
+  };
+  await assert.rejects(define('HOUSE', 'en', offline));
+  await assert.rejects(define('HOUSE', 'en', offline));
+  assert.equal(calls, 2);
+});

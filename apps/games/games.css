@@ -4696,6 +4696,74 @@ body[data-game='bloom'] .gm-game {
   font-style: italic;
 }
 
+.wb-list__word {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline dotted var(--line);
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+
+.wb-list__word:hover {
+  text-decoration-color: var(--accent);
+}
+
+.wb-back {
+  justify-self: start;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wb-meaning {
+  gap: 18px;
+}
+
+.wb-entry {
+  display: grid;
+  gap: 6px;
+}
+
+.wb-entry__title {
+  margin: 0;
+  font: 700 1.1rem/1.2 var(--font-display);
+}
+
+.wb-entry__kind {
+  margin: 6px 0 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--ink-2);
+}
+
+.wb-entry__senses {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 1.4em;
+  line-height: 1.4;
+}
+
+.wb-source {
+  justify-self: start;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.wb-credit {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--ink-2);
+}
+
 /* The card: a little bloom. */
 .gm-card--bloom::before {
   border-radius: 50%;

@@ -8,6 +8,7 @@
 // Earlier days stay open until you look at their solution.
 
 import { h, icon, mount as mountNodes } from '../../../core/dom.js';
+import { define } from './define.js';
 import { LANGS, MIN_LENGTH, RANKS, answersFor, check, clean, counts, daysUpTo, isBloom, puzzleFor, rankOf, shuffled, stats, total } from './logic.js';
 
 const GAME = 'bloom';
@@ -22,6 +23,7 @@ const SAYS = { short: `Too short: at least ${MIN_LENGTH} letters`, letters: 'Onl
 const PRAISE = ['Good', 'Nice', 'Great', 'Lovely', 'Superb'];
 
 const playId = (lang, date) => `${GAME}-${lang}-${date}`;
+const nice = (w) => w.charAt(0) + w.slice(1).toLowerCase(); // KAMEL -> Kamel
 const langOf = (store) => (LANGS[store.setting('bloomLang', 'de')] ? store.setting('bloomLang', 'de') : 'de');
 const words = new Map(); // lang -> Promise of the word list
 
@@ -273,25 +275,95 @@ export function mount({ root, store, shell, today }) {
 
   // ---- panels ---------------------------------------------------------------
 
-  /** The words found; once the solution is shown, every word, the missed ones marked. */
+  /** The words found; once the solution is shown, every word, the missed ones marked. Tap a word for its meaning. */
   function openWords() {
     if (document.querySelector('dialog[open]')) return;
     const have = foundSet();
     const all = revealed() && answers ? answers : [...have].sort((a, b) => a.localeCompare(b, 'de'));
-    shell.sheet({
+    const panel = shell.sheet({
       title: revealed() ? 'All the words' : 'Your words',
       body: h(
         'div',
         { class: 'wb-sheet' },
-        h('p', { class: 'pa-muted' }, revealed() ? `You found ${have.size} of ${answers?.length ?? 0}. Words with all six letters are marked.` : have.size ? `${have.size} so far. Words with all six letters are marked.` : 'No words yet.'),
+        h('p', { class: 'pa-muted' }, revealed() ? `You found ${have.size} of ${answers?.length ?? 0}. Words with all six letters are marked. Tap a word for its meaning.` : have.size ? `${have.size} so far. Words with all six letters are marked. Tap a word for its meaning.` : 'No words yet.'),
         all.length > 0 &&
           h(
             'ul',
             { class: 'wb-list' },
-            all.map((w) => h('li', { class: `${isBloom(w, puzzle) ? 'is-bloom' : ''}${have.has(w) ? '' : ' is-missed'}` }, w.charAt(0) + w.slice(1).toLowerCase(), isBloom(w, puzzle) ? h('span', { class: 'wb-list__mark' }, ' ✿') : null)),
+            all.map((w) =>
+              h(
+                'li',
+                { class: `${isBloom(w, puzzle) ? 'is-bloom' : ''}${have.has(w) ? '' : ' is-missed'}` },
+                h(
+                  'button',
+                  {
+                    class: 'wb-list__word',
+                    type: 'button',
+                    onclick: () => {
+                      panel.close();
+                      openMeaning(w);
+                    },
+                  },
+                  nice(w),
+                  isBloom(w, puzzle) ? h('span', { class: 'wb-list__mark', 'aria-label': ', all six letters' }, ' ✿') : null,
+                ),
+              ),
+            ),
           ),
       ),
     });
+  }
+
+  /** What a word means, from Wiktionary; back to the list from there. */
+  function openMeaning(w) {
+    const lookup = lang; // the language may change while the answer is on its way
+    const body = h('div', { class: 'wb-sheet wb-meaning', 'aria-live': 'polite' });
+    const back = h(
+      'button',
+      {
+        class: 'wb-back',
+        type: 'button',
+        onclick: () => {
+          panel.close();
+          setTimeout(() => alive && openWords(), 0);
+        },
+      },
+      '‹ All the words',
+    );
+    const panel = shell.sheet({ title: nice(w), body: h('div', { class: 'wb-sheet' }, back, body) });
+    const show = () => {
+      mountNodes(body, h('p', { class: 'pa-muted' }, 'Looking it up on Wiktionary…'));
+      define(w, lookup).then(
+        (entries) => {
+          if (!entries.length) {
+            mountNodes(
+              body,
+              h('p', null, 'Wiktionary has no meaning for this word yet.'),
+              h('a', { class: 'wb-source', href: `https://${lookup}.wiktionary.org/w/index.php?search=${encodeURIComponent(nice(w))}`, target: '_blank', rel: 'noopener' }, 'Search Wiktionary'),
+            );
+            return;
+          }
+          // Written as Wiktionary has it (einspeisen, Straße), when there is one entry.
+          const heading = panel.dialog.querySelector('.pa-sheet__title');
+          if (heading && entries.length === 1) heading.textContent = entries[0].title;
+          mountNodes(
+            body,
+            entries.map((e) =>
+              h(
+                'section',
+                { class: 'wb-entry' },
+                entries.length > 1 && h('h3', { class: 'wb-entry__title' }, e.title),
+                e.groups.slice(0, 4).map((g) => [g.kind && h('p', { class: 'wb-entry__kind' }, g.kind), h('ol', { class: 'wb-entry__senses' }, g.senses.slice(0, 6).map((t) => h('li', null, t)))]),
+                h('a', { class: 'wb-source', href: e.url, target: '_blank', rel: 'noopener' }, `${e.title} on Wiktionary`),
+              ),
+            ),
+            h('p', { class: 'wb-credit' }, 'Text from Wiktionary, CC BY-SA.'),
+          );
+        },
+        () => mountNodes(body, h('p', null, 'Wiktionary could not be reached. Are you online?'), h('button', { class: 'pa-btn', type: 'button', onclick: show }, 'Try again')),
+      );
+    };
+    show();
   }
 
   /** How many words there are by first letter and length, and how many are left. */

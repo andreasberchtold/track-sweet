@@ -9,6 +9,7 @@ read from the same files the game uses.
 """
 import json
 import subprocess
+import urllib.parse
 import sys
 import time
 from datetime import datetime
@@ -61,6 +62,19 @@ def play_of(page, lang, day, ready=lambda p: True):
     raise AssertionError(f"bloom play {lang} {day} not saved: {play}")
 
 
+WIKI = {"offline": False}
+
+
+def wiktionary(route):
+    """A stand-in for de.wiktionary.org: every word has one made-up meaning."""
+    if WIKI["offline"]:
+        return route.abort()
+    titles = urllib.parse.parse_qs(urllib.parse.urlparse(route.request.url).query)["titles"][0].split("|")
+    text = f"== {titles[0]} ({{{{Sprache|Deutsch}}}}) ==\n=== {{{{Wortart|Substantiv|Deutsch}}}} ===\n{{{{Bedeutungen}}}}\n:[1] {{{{K|Test}}}} ein [[Wort]] zum Testen\n:[2] noch eine Bedeutung\n"
+    pages = [{"title": titles[0], "revisions": [{"slots": {"main": {"content": text}}}]}] + [{"title": t, "missing": True} for t in titles[1:]]
+    route.fulfill(content_type="application/json", body=json.dumps({"query": {"pages": pages}}), headers={"Access-Control-Allow-Origin": "*"})
+
+
 def enter(page, word):
     page.keyboard.type(word.lower())
     page.keyboard.press("Enter")
@@ -79,9 +93,10 @@ def main():
             demo_config = "export default { googleClientId: '', driveFolder: 'Personal Apps' };"
             context = browser.new_context(viewport={"width": 390, "height": 760}, device_scale_factor=2, reduced_motion="reduce")
             context.route("**/site.config.js", lambda r: r.fulfill(content_type="text/javascript", body=demo_config))
+            context.route("https://de.wiktionary.org/**", wiktionary)
             page = context.new_page()
             page.clock.set_fixed_time(datetime.fromisoformat(f"{DAY}T10:00:00"))
-            page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+            page.on("console", lambda m: errors.append(m.text) if m.type == "error" and "ERR_FAILED" not in m.text else None)
             page.on("pageerror", lambda e: errors.append(str(e)))
 
             # 1. The card, then the game: German first, today's letters, nothing scrolls.
@@ -132,6 +147,27 @@ def main():
             saved = play_of(page, "de", DAY, lambda p: len(p["found"]) == 3)
             assert saved["score"] == score and saved["count"] == len(de["answers"]) and not saved["revealed"], saved
             shot(page, "2-words")
+
+            # 3b. What a found word means (from Wiktionary), and back to the list; offline: try again.
+            page.locator(".wb-found").click()
+            words = page.get_by_role("dialog", name="Your words")
+            words.get_by_role("button", name=first.capitalize()).click()
+            meaning = page.get_by_role("dialog", name=first.capitalize())
+            expect(meaning.locator(".wb-entry__senses li")).to_have_text(["Test: ein Wort zum Testen", "noch eine Bedeutung"])
+            expect(meaning.locator(".wb-entry__kind")).to_have_text("Substantiv")
+            expect(meaning.get_by_role("link", name=f"{first.capitalize()} on Wiktionary")).to_have_attribute("href", f"https://de.wiktionary.org/wiki/{first.capitalize()}")
+            shot(page, "2b-meaning")
+            expect(meaning.locator(".pa-sheet__title")).to_have_text(first.capitalize())  # as Wiktionary writes it
+            meaning.get_by_role("button", name="‹ All the words").click()
+            WIKI["offline"] = True
+            page.get_by_role("dialog", name="Your words").get_by_role("button", name=second.capitalize()).click()
+            meaning = page.get_by_role("dialog", name=second.capitalize())
+            expect(meaning).to_contain_text("Wiktionary could not be reached")
+            WIKI["offline"] = False
+            meaning.get_by_role("button", name="Try again").click()
+            expect(meaning.locator(".wb-entry__senses li")).to_have_count(2)
+            page.keyboard.press("Escape")
+            expect(page.get_by_role("dialog")).to_have_count(0)
 
             # 4. Shuffle: the same letters in another order.
             before = page.locator(".wb-petal__letter").all_inner_texts()
