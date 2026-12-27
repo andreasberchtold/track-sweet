@@ -172,7 +172,38 @@ def main():
             wait_until(page, f"{T}.town.buildings[1].job !== null")
             expect(info).to_contain_text("Upgrading to level 2")
             shot(page, "5-info")
+
+            # 6b. Move it, while it is being upgraded: free on open ground, the upgrade goes on.
+            info.get_by_role("button", name="Move", exact=True).click()
+            expect(page.get_by_role("dialog")).to_have_count(0)
+            assert page.evaluate(f"{T}.placing.moving") == page.evaluate(f"{T}.town.buildings[1].id")
+            expect(page.locator(".tw-bar__note")).to_have_text("This is where it stands now.")
+            expect(page.get_by_role("button", name="Move here")).to_be_disabled()
+            spot = page.evaluate(
+                "(async () => { const R = await import('./town/rules.js'); const t = " + T + ".town; const land = R.landOf(t.seed);"
+                "const b = t.buildings[1]; const links = R.connectivity(t);"
+                "for (let z = 14; z < 24; z += 1) for (let x = 12; x < 24; x += 1) {"
+                "  if (x === b.x && z === b.z) continue;"
+                "  const c = R.canPlace(t, land, 'house', x, z, 0, b.id);"
+                "  if (c.ok && !c.trees.length && [...R.edgeTiles({ x, z, w: 1, d: 1 })].some((e) => links.roads.has(e))) return { x, z };"
+                "} return null; })()"
+            )
+            assert spot, "a free spot by the road"
+            page.evaluate(f"{T}.view.focus({spot['x']} + 0.5, {spot['z']} + 0.5)")
+            page.mouse.click(*at(page, spot["z"] * MAP + spot["x"]))
+            expect(page.locator(".tw-bar__note")).to_have_text("Moving is free.")
+            shot(page, "5b-moving")
+            page.get_by_role("button", name="Move here").click()
+            wait_until(page, f"{T}.town.buildings[1].x === {spot['x']} && {T}.town.buildings[1].z === {spot['z']}")
+            expect(page.locator(".tw-toast").last).to_contain_text("House moved")
+            assert page.evaluate(f"{T}.mode") == "view"
+            assert page.evaluate(f"{T}.town.buildings[1].job?.to") == 2
+            # Cancel leaves it where it is.
+            page.mouse.click(*at(page, spot["z"] * MAP + spot["x"]))
+            page.get_by_role("dialog", name="House, level 1").get_by_role("button", name="Move", exact=True).click()
             page.keyboard.press("Escape")
+            assert page.evaluate(f"{T}.mode") == "view" and page.evaluate(f"{T}.placing") is None
+            assert page.evaluate(f"{T}.town.buildings[1].x") == spot["x"]
 
             # 7. Land: plots for sale with their price; buy one.
             page.evaluate(f"{T}.town.coins = 5000; {T}.town.materials = 1000")

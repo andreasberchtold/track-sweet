@@ -492,7 +492,7 @@ export function createView(renderer, { land, seed }) {
     clearGroup(ghost);
     clearGroup(ghostTiles);
     if (!spec) return;
-    const b = { id: 7, type: spec.type, level: 1, w: spec.w, d: spec.d, x: spec.x, z: spec.z, rot: spec.rot };
+    const b = { id: spec.id ?? 7, type: spec.type, level: spec.level ?? 1, w: spec.w, d: spec.d, x: spec.x, z: spec.z, rot: spec.rot };
     const parts = buildingParts(b);
     const k = facing(b, roadSet);
     const ry = [0, Math.PI / 2, Math.PI, -Math.PI / 2][k];

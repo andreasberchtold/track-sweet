@@ -653,6 +653,30 @@ export function removeRoads(town, tiles) {
   return before - town.roads.length;
 }
 
+/** What moving a building costs: nothing, apart from clearing the trees under its new spot. */
+export const moveCost = (trees = 0) => ({ coins: trees * TREE_COST, materials: 0 });
+
+/**
+ * Moves a building, the town hall too, to another spot. It keeps its level and
+ * anything being built goes on. Returns { ok, reason, building }.
+ */
+export function move(town, land, id, x, z, rot) {
+  const b = town.buildings.find((y) => y.id === id);
+  if (!b) return { ok: false, reason: 'Not found' };
+  if (b.x === x && b.z === z && b.rot === rot) return { ok: false, reason: 'It is already here' };
+  const spot = canPlace(town, land, b.type, x, z, rot, id);
+  if (!spot.ok) return spot;
+  const cost = moveCost(spot.trees.length);
+  if (!has(town, cost)) return { ok: false, reason: 'Not enough coins' };
+  pay(town, cost);
+  // Trees never grow back where something stood.
+  const cleared = new Set(town.cleared);
+  for (const t of [...tilesOf(b), ...spot.trees]) if (land.trees.has(t) && !cleared.has(t)) (cleared.add(t), town.cleared.push(t));
+  const [w, d] = footprint(b.type, rot);
+  Object.assign(b, { x, z, w, d, rot });
+  return { ok: true, building: b };
+}
+
 /** Pulls a building down; half of what its current level cost comes back. */
 export function demolish(town, id) {
   const b = town.buildings.find((x) => x.id === id);

@@ -388,6 +388,10 @@ dropping in a few times a day.
   and fire station, each covering a number of residents); decorations
   (ready at once). Non-square buildings can be turned when placing; every
   building faces the road next to it.
+- Moving: "Move" in a building's panel (the town hall too) picks it up;
+  drag it or tap the new spot, turn it if it is not square, then "Move
+  here". Free, apart from trees cleared under the new spot; it keeps its
+  level, and a build or upgrade goes on.
 - Resources: coins, materials and goods are kept; power and water are
   capacity. Residents pay taxes, work in the workplaces (six in ten work;
   fewer workers, less output) and move in while happiness is above 55 %

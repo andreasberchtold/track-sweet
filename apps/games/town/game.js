@@ -37,6 +37,8 @@ import {
   landOf,
   levelOf,
   maxLevel,
+  move,
+  moveCost,
   newTown,
   normalizeTown,
   occupancy,
@@ -81,6 +83,7 @@ const I = {
   clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2',
   power: 'M13 2L4 14h7l-1 8 9-12h-7z',
   water: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z',
+  move: 'M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3',
   trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
   erase: 'M20 20H8.5L4 15.5a1.4 1.4 0 0 1 0-2L13.5 4a1.4 1.4 0 0 1 2 0L20 8.5a1.4 1.4 0 0 1 0 2L11 19.5',
   star: CORE_ICONS.star,
@@ -194,7 +197,7 @@ export function mount({ root, store, leave }) {
   function changed({ redraw = true } = {}) {
     links = connectivity(town);
     econ = economy(town, town.population, links);
-    if (redraw) view.setTown(town);
+    if (redraw) view.setTown(visibleTown());
     drawTop();
     save();
   }
@@ -272,7 +275,9 @@ export function mount({ root, store, leave }) {
 
   // ---- bottom: tools and modes ----------------------------------------------------------
   let mode = 'view'; // 'view' | 'place' | 'road' | 'land'
-  let placing = null; // { type, x, z, rot }
+  let placing = null; // { type, x, z, rot, moving (the id of a building being moved) }
+  // While a building is being moved, the view leaves it out: the ghost shows it.
+  const visibleTown = () => (placing?.moving ? { ...town, buildings: town.buildings.filter((b) => b.id !== placing.moving) } : town);
   let roadErase = false;
   let paintPath = [];
 
@@ -305,8 +310,10 @@ export function mount({ root, store, leave }) {
   }
 
   function endMode() {
+    const wasMoving = placing?.moving;
     mode = 'view';
     placing = null;
+    if (wasMoving) view.setTown(town);
     paintPath = [];
     view.setGhost(null);
     view.setMarks([]);
@@ -343,8 +350,30 @@ export function mount({ root, store, leave }) {
   }
   const touchesRoad = (b) => [...edgeTiles(b)].some((t) => links.roads.has(t));
 
+  // ---- moving a building: the same ghost, for one that is already there ----
+  function startMove(id) {
+    const b = town.buildings.find((x) => x.id === id);
+    if (!b) return;
+    closePanel();
+    placing = { type: b.type, x: b.x, z: b.z, rot: b.rot, moving: b.id, level: Math.max(1, b.level) };
+    mode = 'place';
+    view.setTown(visibleTown());
+    updateGhost();
+  }
+
   function placeCheck() {
     const [w, d] = footprint(placing.type, placing.rot);
+    if (placing.moving) {
+      const b = town.buildings.find((x) => x.id === placing.moving);
+      const spot = canPlace(town, land, placing.type, placing.x, placing.z, placing.rot, placing.moving);
+      const cost = moveCost(spot.trees?.length ?? 0);
+      const same = b && b.x === placing.x && b.z === placing.z && b.rot === placing.rot;
+      let reason = spot.ok ? '' : spot.reason;
+      if (!reason && !affordable(town, cost)) reason = 'Not enough coins';
+      // The town hall starts the road network, so any road next to it counts.
+      const road = BUILDINGS[placing.type].instant || [...edgeTiles({ x: placing.x, z: placing.z, w, d })].some((t) => (placing.type === 'townhall' ? town.roads.includes(t) : links.roads.has(t)));
+      return { ok: !reason && !same, same, reason, cost, road, w, d, trees: spot.trees?.length ?? 0 };
+    }
     const spot = canPlace(town, land, placing.type, placing.x, placing.z, placing.rot);
     const cost = placeCost(placing.type, spot.trees?.length ?? 0);
     const instant = BUILDINGS[placing.type].instant;
@@ -357,13 +386,33 @@ export function mount({ root, store, leave }) {
 
   function updateGhost() {
     const c = placeCheck();
-    view.setGhost({ type: placing.type, x: placing.x, z: placing.z, w: c.w, d: c.d, rot: placing.rot, ok: c.ok });
+    view.setGhost({ type: placing.type, x: placing.x, z: placing.z, w: c.w, d: c.d, rot: placing.rot, ok: c.ok || c.same, level: placing.level, id: placing.moving });
     drawPlaceBar(c);
   }
 
   function drawPlaceBar(c = placeCheck()) {
     const k = BUILDINGS[placing.type];
     const square = k.size[0] === k.size[1];
+    if (placing.moving) {
+      const note = c.same ? 'This is where it stands now.' : c.reason ? c.reason : !c.road ? 'Not next to a road here: it will only work once a road reaches it.' : c.trees ? `Clears ${c.trees} ${c.trees === 1 ? 'tree' : 'trees'}.` : 'Moving is free.';
+      return mountNodes(
+        bottom,
+        h(
+          'div',
+          { class: 'tw-bar' },
+          h('p', { class: 'tw-bar__text' }, h('strong', null, `Moving the ${k.name.toLowerCase()}`), ' · drag it or tap where it should go'),
+          c.trees ? costLine(c.cost) : null,
+          h('p', { class: `tw-bar__note${c.reason || (!c.same && !c.road) ? ' is-bad' : ''}` }, note),
+          h(
+            'div',
+            { class: 'tw-bar__buttons' },
+            h('button', { class: 'tw-btn', type: 'button', onclick: () => endMode() }, icon(I.close, 18), 'Cancel'),
+            !square && h('button', { class: 'tw-btn', type: 'button', onclick: () => turnGhost() }, icon(I.rotate, 18), 'Turn'),
+            h('button', { class: 'tw-btn tw-btn--primary', type: 'button', disabled: !c.ok, onclick: () => confirmPlace() }, icon(I.check, 18), 'Move here'),
+          ),
+        ),
+      );
+    }
     const note = !c.ok ? c.reason : !c.road ? 'Not next to a road yet: it will only work once a road reaches it.' : `${k.instant ? 'Ready at once' : `Takes ${duration(k.levels[0].time * 1000)}`}${c.trees ? `, clears ${c.trees} ${c.trees === 1 ? 'tree' : 'trees'}` : ''}.`;
     mountNodes(
       bottom,
@@ -412,6 +461,14 @@ export function mount({ root, store, leave }) {
 
   function confirmPlace() {
     const k = BUILDINGS[placing.type];
+    if (placing.moving) {
+      const r = move(town, land, placing.moving, placing.x, placing.z, placing.rot);
+      if (!r.ok) return toast(r.reason);
+      toast(`${k.name} moved`);
+      placing = null; // so the view shows it again
+      changed();
+      return endMode();
+    }
     const r = place(town, land, placing.type, placing.x, placing.z, placing.rot, Date.now());
     if (!r.ok) return toast(r.reason);
     toast(k.instant ? `${k.name} placed` : `Building a ${k.name.toLowerCase()}: ready in ${duration(k.levels[0].time * 1000)}`);
@@ -548,8 +605,11 @@ export function mount({ root, store, leave }) {
     };
     for (const b of town.buildings) {
       const tall = b.level >= 1 ? 1 + Math.min(b.w, b.d) * 0.3 : 1.1;
-      const cx = b.x + b.w / 2;
-      const cz = b.z + b.d / 2;
+      // A building being moved: its timer goes along with the ghost.
+      const moving = placing?.moving === b.id;
+      const [w, d] = moving ? footprint(placing.type, placing.rot) : [b.w, b.d];
+      const cx = (moving ? placing.x : b.x) + w / 2;
+      const cz = (moving ? placing.z : b.z) + d / 2;
       if (b.job) {
         put(
           `t${b.id}`,
@@ -573,7 +633,7 @@ export function mount({ root, store, leave }) {
             el.setAttribute('aria-label', `${BUILDINGS[b.type].name}: ${left > 0 ? `${duration(left)} left` : 'done'}`);
           },
         );
-      } else if (b.level >= 1 && !links.connected.has(b.id)) {
+      } else if (b.level >= 1 && !moving && !links.connected.has(b.id)) {
         put(`f${b.id}`, () => h('span', { class: 'tw-flag', title: 'No road to the town hall' }, icon(I.noroad, 14)), cx, tall, cz);
       }
     }
@@ -799,6 +859,7 @@ export function mount({ root, store, leave }) {
         ),
       );
     }
+    actions.push(h('button', { class: 'tw-btn', type: 'button', onclick: () => startMove(b.id) }, icon(I.move, 18), 'Move'));
     if (b.type !== 'townhall' && !b.job) {
       const lv = levelOf(b.type, level);
       const armed = demolishArmed === b.id;
@@ -1121,7 +1182,7 @@ export function mount({ root, store, leave }) {
     const key = town.buildings.filter((b) => b.job && b.level === 0).map((b) => `${b.id}:${Math.floor(Math.min(1, (Date.now() - b.job.start) / Math.max(1, b.job.end - b.job.start)) * 4)}`).join(',');
     if (key !== siteKey) {
       siteKey = key;
-      if (!res.finished.length) view.setTown(town);
+      if (!res.finished.length) view.setTown(visibleTown());
     }
     if (force) changed();
   }

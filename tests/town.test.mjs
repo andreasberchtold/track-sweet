@@ -85,6 +85,46 @@ test('roads connect buildings; a building off the road does nothing', () => {
   assert.equal(R.economy(town).capacity, 0);
 });
 
+test('moving: a building keeps its level and its build, only trees cost', () => {
+  const { town, land } = fresh();
+  const house = R.place(town, land, 'house', 22, 22, 0, T0).building;
+  const coins = town.coins;
+  assert.equal(R.move(town, land, house.id, 22, 22, 0).reason, 'It is already here');
+  assert.equal(R.move(town, land, house.id, 16, 18, 0).reason, 'There is a road');
+  assert.equal(R.move(town, land, house.id, 17, 16, 0).reason, 'Something is built there');
+  assert.equal(R.move(town, land, 999, 16, 19, 0).reason, 'Not found');
+  // Off the road it did nothing; moved next to the road it works, still being built.
+  const moved = R.move(town, land, house.id, 16, 19, 0);
+  assert.equal(moved.ok, true);
+  assert.equal(town.coins, coins, 'free on open ground');
+  assert.deepEqual([house.x, house.z, house.level], [16, 19, 0]);
+  assert.ok(house.job, 'the build goes on');
+  assert.ok(R.connectivity(town).connected.has(house.id));
+  // It may overlap its own old spot, and the old spot is free again.
+  assert.equal(R.move(town, land, house.id, 17, 19, 0).ok, true);
+  assert.equal(R.canPlace(town, land, 'tree', 16, 19, 0).ok, true);
+  // Trees under the new spot are cleared for a price, and stay cleared.
+  const treeTile = [...land.trees.keys()].find((t) => {
+    const x = t % R.MAP;
+    const z = Math.floor(t / R.MAP);
+    return R.canPlace(town, land, 'house', x, z, 0, house.id).ok && R.canPlace(town, land, 'house', x, z, 0, house.id).trees.length === 1;
+  });
+  assert.ok(treeTile != null, 'a spot with one tree');
+  const before = town.coins;
+  assert.equal(R.move(town, land, house.id, treeTile % R.MAP, Math.floor(treeTile / R.MAP), 0).ok, true);
+  assert.equal(town.coins, before - R.TREE_COST);
+  assert.ok(town.cleared.includes(treeTile));
+  // Without coins, only open ground.
+  town.coins = 0;
+  const another = [...land.trees.keys()].find((t) => R.canPlace(town, land, 'house', t % R.MAP, Math.floor(t / R.MAP), 0, house.id).trees?.length);
+  assert.equal(R.move(town, land, house.id, another % R.MAP, Math.floor(another / R.MAP), 0).reason, 'Not enough coins');
+  assert.equal(R.move(town, land, house.id, 16, 19, 0).ok, true);
+  // The town hall can move too.
+  const hall = town.buildings.find((b) => b.type === 'townhall');
+  assert.equal(R.move(town, land, hall.id, 12, 13, 0).ok, true);
+  assert.equal(R.connectivity(town).roads.size, 0, 'the old road no longer reaches it');
+});
+
 test('the economy: jobs, power and water shape happiness; production needs workers', () => {
   const { town, land } = fresh();
   for (const [type, x, z] of [
