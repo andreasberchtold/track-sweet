@@ -30,13 +30,16 @@ def shot(page, name, full=False):
         page.screenshot(path=str(SHOTS / f"{name}.png"), full_page=full)
 
 
-def puzzle(day):
+def puzzle(day, lang="en"):
+    words = "words.js" if lang == "en" else f"words-{lang}.js"
     script = (
         "import('./apps/games/daily-word/logic.js').then(async (m) => {"
-        "const w = await import('./apps/games/daily-word/words.js');"
-        f"const p = m.puzzleFor('{day}');"
+        f"const w = await import('./apps/games/daily-word/{words}');"
+        f"const p = m.puzzleFor('{day}', '{lang}');"
         "const others = w.ANSWERS.filter((x) => x !== p.answer && [...x].every((c) => !p.answer.includes(c))).slice(0, 6);"
-        "console.log(JSON.stringify({ ...p, others }));})"
+        "const umlaut = w.ANSWERS.find((x) => x !== p.answer && /[äöü]/.test(x) && [...x].every((c) => !p.answer.includes(c)))"
+        " ?? w.ANSWERS.find((x) => x !== p.answer && /[äöü]/.test(x));"
+        "console.log(JSON.stringify({ ...p, others, umlaut }));})"
     )
     out = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, text=True, check=True)
     return json.loads(out.stdout)
@@ -50,16 +53,25 @@ def no_scroll(page):
 def type_word(page, word):
     expect(page.locator(".dw-board")).to_have_attribute("aria-busy", "false")  # previous reveal done
     for letter in word:
-        page.keyboard.press(letter)
+        press(page, letter)
     page.keyboard.press("Enter")
 
 
-def play_of(page, day, guesses=None):
+def press(page, key):
+    """A key press; Playwright knows only US keys, so others (ö, ß) are sent as the event a German keyboard makes."""
+    if re.fullmatch(r"[a-z]", key):
+        page.keyboard.press(key)
+    else:
+        page.evaluate("(k) => window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }))", key)
+
+
+def play_of(page, day, guesses=None, lang="en"):
     """The stored play of a day; waits until it has that many guesses (saving is debounced)."""
+    wanted = f"daily-word-{day}" if lang == "en" else f"daily-word-{lang}-{day}"
     for _ in range(40):
         doc = json.loads(page.evaluate("localStorage.getItem('pa:demo:games')") or "null")
         plays = doc["content"]["collections"]["plays"] if doc else []
-        play = next((p for p in plays if p["id"] == f"daily-word-{day}"), None)
+        play = next((p for p in plays if p["id"] == wanted), None)
         if play and (guesses is None or len(play["guesses"]) == guesses):
             return play
         page.wait_for_timeout(100)
@@ -82,6 +94,7 @@ def main():
     today = puzzle(DAY)
     tomorrow = puzzle("2026-12-11")
     third = puzzle("2026-12-12")
+    german = puzzle("2026-12-12", "de")
     server = subprocess.Popen(["node", str(ROOT / "scripts" / "serve.mjs"), str(PORT)], stdout=subprocess.DEVNULL)
     time.sleep(0.8)
     errors = []
@@ -99,7 +112,7 @@ def main():
             # 1. Start screen lists the game with today's puzzle.
             page.goto(BASE)
             card = page.get_by_role("link", name="Daily Word")
-            expect(card).to_contain_text("#3: not played yet")
+            expect(card).to_contain_text("#3: EN: not played yet · DE: not played yet")
             shot(page, "1-hub")
 
             # 2. Open it; the URL changes so the phone's back button works.
@@ -170,7 +183,7 @@ def main():
             assert play_of(page, DAY)["guesses"] == [wrong, today["answer"]]
             page.get_by_role("link", name="All games").click()
             expect(page).to_have_url(BASE)
-            expect(page.get_by_role("link", name="Daily Word")).to_contain_text("#3: solved in 2")
+            expect(page.get_by_role("link", name="Daily Word")).to_contain_text("#3: EN: solved in 2 · DE: not played yet")
 
             # 8. Next day: a new word. Lose it; the answer is shown and the streak ends.
             page.clock.set_fixed_time(datetime.fromisoformat("2026-12-11T21:30:00"))
@@ -191,7 +204,7 @@ def main():
             # 9. Back from a game opened directly goes to the start screen, not off the app.
             page.get_by_role("link", name="All games").click()
             expect(page).to_have_url(BASE)
-            expect(page.get_by_role("link", name="Daily Word")).to_contain_text("#4: not solved today")
+            expect(page.get_by_role("link", name="Daily Word")).to_contain_text("#4: EN: not solved")
 
             # 10. Settings: QWERTY layout and orange/blue tiles.
             page.get_by_role("button", name="Menu").click()
@@ -221,6 +234,52 @@ def main():
             page.keyboard.press("Escape")
             no_scroll(page)
             shot(page, "6-small-done")
+
+            # 11b. German, on the small screen: its own word of the day, Ü Ö Ä on the keyboard.
+            langs = page.get_by_role("group", name="Language")
+            langs.get_by_role("button", name="Deutsch").click()
+            expect(langs.get_by_role("button", name="Deutsch")).to_have_attribute("aria-pressed", "true")
+            expect(page.get_by_text("Puzzle #5")).to_be_visible()
+            expect(page.locator(".dw-tile.is-filled")).to_have_count(0)
+            for key in ("Ü", "Ö", "Ä"):
+                expect(page.get_by_role("button", name=key, exact=True)).to_be_visible()
+            width = page.evaluate("Math.min(...[...document.querySelectorAll('.dw-key')].map((k) => k.getBoundingClientRect().width))")
+            assert width >= 24, f"keys only {width}px wide"
+            no_scroll(page)
+            type_word(page, "crane")
+            expect(page.locator(".pa-toast").last).to_contain_text("Not in the word list")
+            for _ in range(5):
+                page.keyboard.press("Backspace")
+            for key in ("m", "a", "ß"):  # ß is written SS
+                press(page, key)
+            expect(page.locator(".dw-row").nth(0)).to_contain_text("MASS")
+            for _ in range(4):
+                page.keyboard.press("Backspace")
+            for letter in german["umlaut"]:
+                page.get_by_role("button", name=letter.upper(), exact=True).click()
+            page.get_by_role("button", name="Enter").click()
+            expect(page.locator(".dw-row").nth(0)).to_contain_text(german["umlaut"].upper())
+            shot(page, "6-small-de")
+            type_word(page, german["answer"])
+            stats_de = page.get_by_role("dialog", name="Statistics (Deutsch)")
+            expect(stats_de.locator(".dw-result__title")).to_have_text("Brilliant! Solved in 2.")
+            expect(stats_de.locator(".dw-stat").nth(0)).to_contain_text("1")  # German counts on its own
+            page.keyboard.press("Escape")
+            play = play_of(page, "2026-12-12", 2, "de")
+            assert play["lang"] == "de" and play["guesses"] == [german["umlaut"], german["answer"]], play
+            # Back to English: today's English game is as it was; the choice is remembered.
+            langs.get_by_role("button", name="English").click()
+            expect(page.locator(".dw-row").nth(0).locator(".dw-tile.is-filled")).to_have_count(5)
+            page.reload()
+            expect(page.get_by_role("group", name="Language").get_by_role("button", name="English")).to_have_attribute("aria-pressed", "true")
+            page.get_by_role("group", name="Language").get_by_role("button", name="Deutsch").click()
+            page.reload()
+            expect(page.get_by_role("group", name="Language").get_by_role("button", name="Deutsch")).to_have_attribute("aria-pressed", "true")
+            expect(page.locator(".dw-result__title")).to_have_text("Brilliant! Solved in 2.")
+            page.get_by_role("link", name="All games").click()
+            expect(page.get_by_role("link", name="Daily Word")).to_contain_text("DE: solved in 2")
+            page.get_by_role("link", name="Daily Word").click()
+            page.get_by_role("group", name="Language").get_by_role("button", name="English").click()
             page.set_viewport_size({"width": 412, "height": 915})
 
             # 12. Dark mode look.

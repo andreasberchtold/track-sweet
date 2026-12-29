@@ -18,7 +18,7 @@ const GAMES = [
   {
     id: 'daily-word',
     name: 'Daily Word',
-    blurb: 'Guess the five-letter word of the day in six tries.',
+    blurb: 'Guess the five-letter word of the day in six tries, in English and German.',
     load: () => import('./daily-word/game.js'),
   },
   {

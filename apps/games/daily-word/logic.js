@@ -1,10 +1,14 @@
 // Daily Word: the rules, without any screens.
 //
-// One word per calendar day (local time), the same on every device. Six
-// guesses; each letter is marked correct (right place), present (in the
-// word, elsewhere) or absent.
+// One word per calendar day (local time) and language, the same on every
+// device. Six guesses; each letter is marked correct (right place), present
+// (in the word, elsewhere) or absent.
 
 import { ANSWERS, VALID } from './words.js';
+import { ANSWERS as ANSWERS_DE, VALID as VALID_DE } from './words-de.js';
+
+export const LANGS = { en: 'English', de: 'Deutsch' };
+const LISTS = { en: { answers: ANSWERS, valid: VALID }, de: { answers: ANSWERS_DE, valid: VALID_DE } };
 
 export const WORD_LENGTH = 5;
 export const MAX_GUESSES = 6;
@@ -16,16 +20,20 @@ function dayIndex(iso) {
   return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(y0, m0 - 1, d0)) / 86400000);
 }
 
-/** The puzzle of a day: { number, answer }. */
-export function puzzleFor(iso, answers = ANSWERS) {
+/** The puzzle of a day: { number, answer }. A language ('en', 'de') or a list of answers. */
+export function puzzleFor(iso, lang = 'en') {
+  const answers = Array.isArray(lang) ? lang : (LISTS[lang] ?? LISTS.en).answers;
   const index = dayIndex(iso);
   const n = answers.length;
   return { number: index + 1, answer: answers[((index % n) + n) % n] };
 }
 
-export function isValid(word) {
-  return VALID.has(word);
+export function isValid(word, lang = 'en') {
+  return (LISTS[lang] ?? LISTS.en).valid.has(word);
 }
+
+/** The letters a language uses: German has Ä, Ö and Ü as letters of their own. */
+export const isLetter = (key, lang = 'en') => (lang === 'de' ? /^[a-zäöü]$/ : /^[a-z]$/).test(key);
 
 /**
  * Mark each letter of a guess. Letters that appear more often in the guess
@@ -95,11 +103,11 @@ export function stats(plays, today) {
   return { played: done.length, won, winRate: done.length ? Math.round((won / done.length) * 100) : 0, current, best, distribution };
 }
 
-/** The squares to share, without letters: "Daily Word #3 4/6" plus the grid. */
-export function shareText(number, guesses, answer, status) {
+/** The squares to share, without letters: "Daily Word #3 4/6" (German: "Daily Word DE #3 4/6") plus the grid. */
+export function shareText(number, guesses, answer, status, lang = 'en') {
   const squares = { correct: '🟩', present: '🟨', absent: '⬛' };
   const rows = guesses.map((g) => evaluate(g, answer).map((m) => squares[m]).join(''));
-  return [`Daily Word #${number} ${status === 'won' ? guesses.length : 'X'}/${MAX_GUESSES}`, '', ...rows].join('\n');
+  return [`Daily Word ${lang === 'en' ? '' : `${lang.toUpperCase()} `}#${number} ${status === 'won' ? guesses.length : 'X'}/${MAX_GUESSES}`, '', ...rows].join('\n');
 }
 
 /** Time until the next word, for example "5 h 12 min". */

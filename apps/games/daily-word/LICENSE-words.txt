@@ -15,3 +15,13 @@ without express or implied warranty.
 
 The SCOWL collection also includes material from other sources under
 similar permissive terms; see the SCOWL README for the full list.
+
+words-de.js (German)
+  The guesses (VALID) are the five-letter forms of igerman98, the German
+  hunspell dictionary by Björn Jacke (https://www.j3e.de/ispell/igerman98/),
+  licence: GNU General Public License, version 2 or 3. The answers are words
+  of Word Bloom's German list (from OpenThesaurus, https://www.openthesaurus.de,
+  GNU Lesser General Public License 2.1 or later; see
+  ../bloom/LICENSE-words.txt), put in order with the help of FrequencyWords
+  (CC BY-SA 4.0); no frequency data is included. Made with
+  scripts/daily-word-lists.py.

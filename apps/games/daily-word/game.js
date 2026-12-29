@@ -1,35 +1,49 @@
 // Daily Word: the screen. Rules are in logic.js, word lists in words.js.
 //
-// Every guess is saved at once (collection "plays", one entry per day), so
-// a puzzle started on the phone can be finished on the PC.
+// Every guess is saved at once (collection "plays", one entry per day and
+// language), so a puzzle started on the phone can be finished on the PC.
+// English and German each have a word of the day; the switch at the top
+// remembers the last one played.
 
 import { h, icon, mount as mountNodes } from '../../../core/dom.js';
-import { MAX_GUESSES, WORD_LENGTH, evaluate, isValid, letterStates, puzzleFor, shareText, stats, statusAfter, untilMidnight } from './logic.js';
+import { LANGS, MAX_GUESSES, WORD_LENGTH, evaluate, isLetter, isValid, letterStates, puzzleFor, shareText, stats, statusAfter, untilMidnight } from './logic.js';
 
 const GAME = 'daily-word';
 const ROWS = {
   qwertz: ['qwertzuiop', 'asdfghjkl', '+yxcvbnm-'],
   qwerty: ['qwertyuiop', 'asdfghjkl', '+zxcvbnm-'],
 };
+// German: Ü, Ö and Ä where a German keyboard has them.
+const ROWS_DE = {
+  qwertz: ['qwertzuiopü', 'asdfghjklöä', '+yxcvbnm-'],
+  qwerty: ['qwertyuiopü', 'asdfghjklöä', '+zxcvbnm-'],
+};
 const CHART = 'M4 20V11M10 20V5M16 20v-6M21 20H3';
 const PRAISE = ['Genius', 'Brilliant', 'Great', 'Nice', 'Good', 'Phew'];
 
-const playId = (date) => `${GAME}-${date}`;
-const playsOf = (store) => store.list('plays').filter((p) => p.game === GAME);
+// English plays keep the ids they had before German came along.
+const playId = (lang, date) => (lang === 'en' ? `${GAME}-${date}` : `${GAME}-${lang}-${date}`);
+const playsOf = (store, lang) => store.list('plays').filter((p) => p.game === GAME && (p.lang ?? 'en') === lang);
+const langOf = (store) => (LANGS[store.setting('dwLang', 'en')] ? store.setting('dwLang', 'en') : 'en');
 
 export function summary({ store, today }) {
   const { number } = puzzleFor(today);
-  const play = store.get('plays', playId(today));
-  const s = stats(playsOf(store), today);
-  const streak = s.current > 1 ? `, ${s.current} days in a row` : '';
-  if (!play || !play.guesses?.length) return `#${number}: not played yet${streak}`;
-  if (play.status === 'won') return `#${number}: solved in ${play.guesses.length}${streak}`;
-  if (play.status === 'lost') return `#${number}: not solved today`;
-  return `#${number}: ${play.guesses.length} of ${MAX_GUESSES} guesses so far`;
+  const parts = Object.keys(LANGS).map((lang) => {
+    const play = store.get('plays', playId(lang, today));
+    const s = stats(playsOf(store, lang), today);
+    const streak = s.current > 1 ? `, ${s.current} days in a row` : '';
+    const name = lang.toUpperCase();
+    if (!play || !play.guesses?.length) return `${name}: not played yet${streak}`;
+    if (play.status === 'won') return `${name}: solved in ${play.guesses.length}${streak}`;
+    if (play.status === 'lost') return `${name}: not solved`;
+    return `${name}: ${play.guesses.length} of ${MAX_GUESSES} guesses`;
+  });
+  return `#${number}: ${parts.join(' · ')}`;
 }
 
 export function mount({ root, store, shell, today }) {
-  const { number, answer } = puzzleFor(today);
+  let lang = langOf(store);
+  let { number, answer } = puzzleFor(today, lang);
   let current = '';
   let busy = false; // during the reveal animation
   let lastRevealed = -1;
@@ -40,12 +54,28 @@ export function mount({ root, store, shell, today }) {
   const after = h('div', { class: 'dw-after', 'aria-live': 'polite' });
   const live = h('p', { class: 'dw-sr', 'aria-live': 'assertive' });
   const statsButton = h('button', { class: 'pa-icon-btn dw-statsbtn', type: 'button', 'aria-label': 'Statistics', onclick: () => openStats() }, icon(CHART));
-  mountNodes(root, h('div', { class: 'dw-top' }, h('p', { class: 'dw-number' }, `Puzzle #${number}`), statsButton), board, after, keyboard, live);
+  const langButtons = Object.entries(LANGS).map(([id, name]) =>
+    h('button', { class: 'pa-seg__option', type: 'button', 'aria-pressed': String(id === lang), 'aria-label': name, dataset: { lang: id }, onclick: () => switchLang(id) }, id.toUpperCase()),
+  );
+  const numberLine = h('p', { class: 'dw-number' }, `Puzzle #${number}`);
+  mountNodes(root, h('div', { class: 'dw-top' }, h('div', { class: 'pa-seg dw-langs', role: 'group', 'aria-label': 'Language' }, langButtons), numberLine, statsButton), board, after, keyboard, live);
 
   document.body.classList.toggle('dw-contrast', Boolean(store.setting('contrast', false)));
 
-  const play = () => store.get('plays', playId(today)) ?? { guesses: [], status: 'playing' };
+  const play = () => store.get('plays', playId(lang, today)) ?? { guesses: [], status: 'playing' };
   lastRevealed = play().guesses.length - 1; // no animation for guesses made earlier
+
+  function switchLang(id) {
+    if (id === lang || busy) return;
+    lang = id;
+    store.setSetting('dwLang', id);
+    ({ number, answer } = puzzleFor(today, lang));
+    current = '';
+    lastRevealed = play().guesses.length - 1;
+    numberLine.textContent = `Puzzle #${number}`;
+    for (const b of langButtons) b.setAttribute('aria-pressed', String(b.dataset.lang === lang));
+    draw();
+  }
 
   let seen = -1;
   const unsubscribe = store.subscribe(() => {
@@ -91,7 +121,8 @@ export function mount({ root, store, shell, today }) {
       keyboard.replaceChildren(); // the result takes its place
       return;
     }
-    const layout = ROWS[store.setting('keyboard', 'qwertz')] ?? ROWS.qwertz;
+    const rows = lang === 'de' ? ROWS_DE : ROWS;
+    const layout = rows[store.setting('keyboard', 'qwertz')] ?? rows.qwertz;
     mountNodes(
       keyboard,
       layout.map((row) =>
@@ -142,7 +173,7 @@ export function mount({ root, store, shell, today }) {
   }
 
   async function share(guesses, status) {
-    const text = shareText(number, guesses, answer, status);
+    const text = shareText(number, guesses, answer, status, lang);
     try {
       if (navigator.share) await navigator.share({ text });
       else {
@@ -158,10 +189,10 @@ export function mount({ root, store, shell, today }) {
     if (document.querySelector('dialog[open]')) return;
     const { guesses, status } = play();
     const done = status !== 'playing';
-    const s = stats(playsOf(store), today);
+    const s = stats(playsOf(store, lang), today);
     const most = Math.max(1, ...s.distribution);
     shell.sheet({
-      title: 'Statistics',
+      title: `Statistics (${LANGS[lang]})`,
       body: h(
         'div',
         { class: 'dw-statsheet' },
@@ -203,7 +234,7 @@ export function mount({ root, store, shell, today }) {
   // ---- input ----------------------------------------------------------------
 
   function type(letter) {
-    if (busy || play().status !== 'playing' || current.length >= WORD_LENGTH) return;
+    if (busy || play().status !== 'playing' || current.length + letter.length > WORD_LENGTH) return;
     current += letter;
     draw();
   }
@@ -217,13 +248,13 @@ export function mount({ root, store, shell, today }) {
   function submit() {
     if (busy || play().status !== 'playing') return;
     if (current.length < WORD_LENGTH) return reject('Not enough letters');
-    if (!isValid(current)) return reject('Not in the word list');
+    if (!isValid(current, lang)) return reject('Not in the word list');
     const before = play();
     const guesses = [...before.guesses, current];
     const status = statusAfter(guesses, answer);
     current = '';
     busy = true;
-    store.put('plays', { id: playId(today), game: GAME, date: today, guesses, status, finishedAt: status === 'playing' ? null : new Date().toISOString() });
+    store.put('plays', { id: playId(lang, today), game: GAME, lang, date: today, guesses, status, finishedAt: status === 'playing' ? null : new Date().toISOString() });
     draw();
     lastRevealed = guesses.length - 1;
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -261,7 +292,9 @@ export function mount({ root, store, shell, today }) {
       submit();
     } else if (event.key === 'Backspace') {
       erase();
-    } else if (/^[a-z]$/i.test(event.key)) {
+    } else if (lang === 'de' && event.key === 'ß') {
+      type('ss');
+    } else if (isLetter(event.key.toLowerCase(), lang)) {
       type(event.key.toLowerCase());
     }
   }

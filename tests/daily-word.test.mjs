@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   evaluate,
+  isLetter,
   isValid,
   letterStates,
   puzzleFor,
@@ -12,6 +13,7 @@ import {
   untilMidnight,
 } from '../apps/games/daily-word/logic.js';
 import { ANSWERS, VALID } from '../apps/games/daily-word/words.js';
+import * as DE from '../apps/games/daily-word/words-de.js';
 
 test('word lists: every answer is a valid five-letter word, no repeats', () => {
   assert.ok(ANSWERS.length > 700);
@@ -66,6 +68,26 @@ test('statistics and streaks', () => {
 test('share text has squares but no letters; time to the next word', () => {
   assert.equal(shareText(3, ['slate', 'crane'], 'crane', 'won'), 'Daily Word #3 2/6\n\n⬛⬛🟩⬛🟩\n🟩🟩🟩🟩🟩');
   assert.match(shareText(3, Array(6).fill('slate'), 'crane', 'lost'), /^Daily Word #3 X\/6/);
+  assert.match(shareText(3, ['zwölf'], 'zwölf', 'won', 'de'), /^Daily Word DE #3 1\/6\n\n🟩🟩🟩🟩🟩$/);
   assert.equal(untilMidnight(new Date(2026, 11, 8, 18, 48)), '5 h 12 min');
   assert.equal(untilMidnight(new Date(2026, 11, 8, 23, 50)), '10 min');
+});
+
+test('German: its own word of the day, umlauts as letters, ß as SS', () => {
+  assert.ok(DE.ANSWERS.length > 900, 'over two years of words');
+  assert.equal(new Set(DE.ANSWERS).size, DE.ANSWERS.length);
+  for (const w of DE.ANSWERS) assert.ok(DE.VALID.has(w) && /^[a-zäöü]{5}$/.test(w), w);
+  assert.ok(DE.VALID.size > 4000);
+  for (const w of DE.VALID) assert.ok(/^[a-zäöü]{5}$/.test(w), w);
+  // Everyday words and their forms count; English ones do not.
+  for (const w of ['zwölf', 'katze', 'gehen', 'gehst', 'häuser', 'masse'].filter((x) => x.length === 5)) assert.ok(isValid(w, 'de'), w);
+  assert.ok(!isValid('crane', 'de') && isValid('crane', 'en') && !isValid('zwölf'));
+  // Names, inflected forms and rude words are never the answer.
+  for (const w of ['paris', 'einen', 'würde', 'tiere', 'hosen', 'penis', 'huren']) assert.ok(!DE.ANSWERS.includes(w), w);
+  const en = puzzleFor('2026-12-29');
+  const de = puzzleFor('2026-12-29', 'de');
+  assert.equal(de.number, en.number);
+  assert.ok(DE.ANSWERS.includes(de.answer) && de.answer !== en.answer);
+  assert.ok(isLetter('ü', 'de') && !isLetter('ü', 'en') && isLetter('a', 'en') && !isLetter('ß', 'de'));
+  assert.deepEqual(evaluate('zwölf', 'wölfe'), ['absent', 'present', 'present', 'present', 'present']);
 });

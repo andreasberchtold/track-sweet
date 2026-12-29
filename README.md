@@ -30,7 +30,7 @@ apps/
   habits/              Habits: sets, weekly goals, progress (pull-ups first)
   jobs/                Jobs: collect postings, judge them, track applications
   games/               Games: a start screen for small games
-    daily-word/          a five-letter word to guess every day
+    daily-word/          a five-letter word to guess every day, English and German
     sudoku/              the classic number puzzle, four difficulties
     bloom/               Word Bloom: words from seven letters, German and English
     town/                Pocket Town, a 3D city builder in real time
@@ -43,7 +43,7 @@ scripts/
   new-app.mjs          creates a new app from the template
   simkl-export.mjs     downloads my SIMKL lists for the import
   make-icons.py        draws home-screen icons (optional, needs Pillow)
-  daily-word-lists.py  builds the Daily Word list of allowed guesses
+  daily-word-lists.py  builds the Daily Word word lists (English guesses, German)
   word-bloom-lists.py  builds the Word Bloom word lists and daily letters
 helpers/
   jobs-import/         daily job import for the Jobs app (Google Apps Script)
@@ -284,8 +284,9 @@ light even when the device is dark; the start screen keeps following the
 device. Arena (always dark by default) gets light panels and chips over
 its scene, and has the same switch in its own settings.
 
-**Daily Word.** One five-letter word per day, the same on every device,
-changing at midnight local time. Six guesses; green is the right letter in
+**Daily Word.** One five-letter word per day in English and one in German
+(the switch at the top, which stays on the last one played), the same on
+every device, changing at midnight local time. Six guesses; green is the right letter in
 the right place, yellow is in the word but elsewhere, grey is not in the
 word (a letter guessed twice is marked only as often as the word has it).
 After the game: statistics, streak, guess distribution and "Share result"
@@ -299,6 +300,16 @@ accepted as guesses. The guess list comes from the en_US Hunspell
 dictionary (SCOWL, see `LICENSE-words.txt`) via
 `scripts/daily-word-lists.py`. To add an answer, add it to `ANSWERS`;
 appending keeps the earlier days unchanged.
+
+German (`words-de.js`): Ä, Ö and Ü are letters of their own with keys of
+their own, ß is typed and counted as SS (as in Word Bloom). 949 well-known
+words as answers (a little over two and a half years), taken from Word
+Bloom's German list (dictionary entries, no plurals, names or rude words)
+and checked by hand; about 4,500 words and forms are accepted as guesses,
+from the igerman98 hunspell dictionary. Both are made by
+`scripts/daily-word-lists.py de` (see the script for the sources). Each
+language has its own statistics and streak; the shared result says "Daily
+Word DE".
 
 **Sudoku.** The classic 9 × 9 puzzle. Choose Easy, Medium, Hard or
 Expert; every puzzle is new, has exactly one solution, and is checked for
