@@ -86,7 +86,7 @@ export function build(scene, layout) {
     return { x: s.x + Math.cos(a) * 0.35 * s.k * 0.6, z: s.z + Math.sin(a) * 0.35 * s.k * 0.6, y: 0.9 * s.size, scale: [s.size * 0.7, s.size * (2.4 - s.k * 0.5), s.size * 0.7], rot: [(s.k - 1) * 0.3, a, (s.k - 1) * 0.25] };
   });
   // Ice cliffs beyond the edge.
-  instanced(scene, new THREE.CylinderGeometry(0.6, 1, 1, 5), mat('#dce9f5'), edgeRing(rng, 40, 6, 6, [5, 10]), (c) => ({ y: c.size * 0.4, scale: [c.size * 1.2, c.size * 1.8, c.size], rot: [0, c.turn, (c.tilt - 0.5) * 0.2] }), { shadow: false });
+  instanced(scene, new THREE.CylinderGeometry(0.6, 1, 1, 5), mat('#dce9f5'), edgeRing(rng, 40, 6, 6, [5, 10], { clear: layout.gate, spread: 1.2 }), (c) => ({ y: c.size * 0.4, scale: [c.size * 1.2, c.size * 1.8, c.size], rot: [0, c.turn, (c.tilt - 0.5) * 0.2] }), { shadow: false });
   // A campfire in the clearing.
   scene.add(mesh(new THREE.ConeGeometry(0.4, 0.9, 6), glow('#ffb347'), 3, 0.45, 2.5));
   for (let i = 0; i < 6; i += 1) scene.add(mesh(new THREE.DodecahedronGeometry(0.2, 0), mat('#6a6a72'), 3 + Math.cos(i) * 0.6, 0.1, 2.5 + Math.sin(i) * 0.6));

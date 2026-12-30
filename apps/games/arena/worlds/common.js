@@ -144,13 +144,19 @@ export function scatter(rng, count, { obstacles, avoid = [], minR = SAFE_RADIUS 
   return out;
 }
 
-/** A ring of things just outside the world's edge (forest, dunes, cliffs). */
-export function edgeRing(rng, count, from = 1.5, depth = 7, size = [1, 1.8]) {
-  return Array.from({ length: count }, (_, i) => {
+/**
+ * A ring of things just outside the world's edge (forest, dunes, cliffs).
+ * `clear` leaves a gap: an item whose base (size × spread) comes within
+ * `gap` of the spot is left out. Mountains and cliffs keep clear of the
+ * gate this way, which would otherwise hide it from the camera.
+ */
+export function edgeRing(rng, count, from = 1.5, depth = 7, size = [1, 1.8], { clear = null, spread = 1, gap = 10 } = {}) {
+  const items = Array.from({ length: count }, (_, i) => {
     const angle = (i / count) * Math.PI * 2 + rng() * 0.05;
     const dist = edgeAt(angle) + from + rng() * depth;
     return { x: Math.cos(angle) * dist, z: Math.sin(angle) * dist, size: size[0] + rng() * (size[1] - size[0]), turn: rng() * Math.PI * 2, shade: rng(), tilt: rng() };
   });
+  return clear ? items.filter((it) => Math.hypot(it.x - clear.x, it.z - clear.z) >= it.size * spread + gap) : items;
 }
 
 /**
@@ -452,6 +458,17 @@ export function buildTerrain(scene, layout, theme, rng) {
     tilt: rng(),
   }));
   if (theme.edge !== false) cliffs.push(...edgeWall(rng, theme.shape === 'spire'));
+  // Nothing tall between the camera (it looks from the south, +z) and the
+  // gate behind the boss: where the gate is on the near side of the world
+  // (the volcano's), the plateau's back wall would hide it. Only the drawing
+  // is lower; the walls still block.
+  const gate = layout.gate;
+  if (gate && Math.sin(gate.angle) > 0.5) {
+    for (const c of cliffs) {
+      const dz = c.z - gate.z;
+      if (dz > 0.3 && dz < 14 && Math.abs(c.x - gate.x) < 3.5 + dz * 0.5) c.h = Math.min(c.h, 0.5 + dz * 0.45);
+    }
+  }
   const stone = textured(theme.cliff, 'stone', [2, 2], theme.shape === 'spire' ? { roughness: 0.45, metalness: 0.15 } : {});
   if (theme.shape === 'spire') {
     // Jagged black rock: a big cone and a smaller one leaning beside it.

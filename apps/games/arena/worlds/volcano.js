@@ -87,7 +87,7 @@ export function build(scene, layout) {
   instanced(scene, new THREE.CylinderGeometry(0.35, 0.9, 0.8, 7).translate(0, 0.4, 0), mat('#241f1f'), vents, () => ({}));
   instanced(scene, new THREE.CircleGeometry(0.34, 10).rotateX(-Math.PI / 2), glow('#ffb347'), vents, (v) => ({ y: 0.81 * v.size }), { shadow: false });
   // Black mountains beyond the edge.
-  instanced(scene, new THREE.ConeGeometry(1, 1, 6), mat('#1a1414'), edgeRing(rng, 34, 6, 8, [7, 13]), (m) => ({ y: m.size * 0.45, scale: [m.size * 1.3, m.size * 1.6, m.size * 1.3], rot: [0, m.turn, 0] }), { shadow: false });
+  instanced(scene, new THREE.ConeGeometry(1, 1, 6), mat('#1a1414'), edgeRing(rng, 34, 6, 8, [7, 13], { clear: layout.gate, spread: 1.3 }), (m) => ({ y: m.size * 0.45, scale: [m.size * 1.3, m.size * 1.6, m.size * 1.3], rot: [0, m.turn, 0] }), { shadow: false });
   // Braziers in the clearing.
   for (let i = 0; i < 4; i += 1) {
     const a = (i / 4) * Math.PI * 2 + Math.PI / 4;

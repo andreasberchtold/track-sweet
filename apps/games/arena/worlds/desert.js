@@ -100,7 +100,7 @@ export function build(scene, layout) {
   });
   if (oasis) oasisPlants(scene, layout, obstacles, rng);
   // Dunes beyond the edge, far enough out that none reaches into the world.
-  instanced(scene, new THREE.SphereGeometry(1, 12, 8), mat('#dcb57c', { flatShading: false }), edgeRing(rng, 46, 9, 8, [3, 6]), (d) => ({ y: -d.size * 0.55, scale: [d.size * 1.6, d.size, d.size] }), { shadow: false });
+  instanced(scene, new THREE.SphereGeometry(1, 12, 8), mat('#dcb57c', { flatShading: false }), edgeRing(rng, 46, 9, 8, [3, 6], { clear: layout.gate, spread: 1.6 }), (d) => ({ y: -d.size * 0.55, scale: [d.size * 1.6, d.size, d.size] }), { shadow: false });
   // Torches in the clearing.
   for (let i = 0; i < 4; i += 1) {
     const a = (i / 4) * Math.PI * 2 + Math.PI / 4;

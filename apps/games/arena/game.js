@@ -1002,7 +1002,7 @@ export function mount({ root, store, leave }) {
         h('h2', { class: 'ar-panel__title' }, 'All bosses defeated!'),
         h('p', null, `Start New Game+ ${round}: back to the forest, where every enemy is ${45 * round} levels stronger and drops stronger gear. You keep your level, gold, weapons and equipment.`),
         h('div', { class: 'ar-panel__buttons' }, h('button', { class: 'ar-btn ar-btn--primary', type: 'button', onclick: startNewGamePlus }, `Start New Game+ ${round}`), h('button', { class: 'ar-btn', type: 'button', onclick: closePanel }, 'Not yet')),
-        h('p', { class: 'ar-panel__note' }, 'You can also start it later in the settings.'),
+        h('p', { class: 'ar-panel__note' }, 'Later: through the golden portal behind the boss, or in the settings.'),
       ),
     );
   }

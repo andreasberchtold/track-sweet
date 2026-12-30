@@ -573,6 +573,10 @@ def main():
             ready(page)
             portal = page.evaluate(f"{GAME}.gates.find((g) => g.to === 'ngplus')")
             assert portal and portal["open"], portal
+            # It stands on the camera's side of the world: the cliffs in front of it are drawn low.
+            put(page, portal["x"] + 3, portal["z"] - 3)
+            page.wait_for_timeout(1500)
+            shot(page, "7d-ngplus-portal")
             put(page, portal["x"], portal["z"])
             page.keyboard.down("KeyW")  # gates are checked while walking
             page.wait_for_timeout(150)
