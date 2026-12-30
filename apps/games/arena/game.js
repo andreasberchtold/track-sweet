@@ -80,6 +80,7 @@ const PICKUP_RADIUS = 1.6;
 const MAGNET_RADIUS = 4;
 const STATUS_TINT = { stun: [0.55, 0.5, 0.1], slow: [0.12, 0.3, 0.7], burn: [0.6, 0.22, 0], poison: [0.2, 0.5, 0.08], bleed: [0.55, 0.02, 0.06] };
 const NG_PLUS = 'ngplus'; // the gate behind the last boss: not a world
+const FINALE = 'finale'; // where that gate stands in the last round: an arch that stays shut
 const SWAP_PAUSE = 0.25; // seconds before the first attack with the other weapon
 
 export function mount({ root, store, leave }) {
@@ -458,6 +459,10 @@ export function mount({ root, store, leave }) {
       // Behind the last boss: the way into the next New Game+ round.
       const gate = layoutFor(id).gate;
       add({ x: gate.x, z: gate.z, facing: Math.atan2(gate.x, gate.z), to: NG_PLUS, colour: '#ffd35a', title: `New Game+ ${save.cycle + 1}`, line: save.bosses[id] ? `Enemies ${45 * (save.cycle + 1)} levels stronger` : `Defeat ${worldInfo(id).boss.replace(/^The /, 'the ')} to open`, open: Boolean(save.bosses[id]) });
+    } else {
+      // The last round: an arch that never opens, so nobody waits for a portal.
+      const gate = layoutFor(id).gate;
+      add({ x: gate.x, z: gate.z, facing: Math.atan2(gate.x, gate.z), to: FINALE, colour: '#ffd35a', title: 'The last round', line: finaleLine(), open: false });
     }
     if (id === 'forest') {
       for (const g of forestGates()) {
@@ -472,6 +477,11 @@ export function mount({ root, store, leave }) {
       add({ x: HOME_GATE.x, z: HOME_GATE.z, facing: Math.atan2(HOME_GATE.x, HOME_GATE.z), to: 'forest', colour: home.color, title: home.name, line: 'Home: the merchant and all gates', open: true });
     }
     return gates;
+  }
+
+  /** The arch behind the last boss in the last round. */
+  function finaleLine() {
+    return save.bosses.volcano ? 'You finished the game' : `Defeat ${worldInfo('volcano').boss.replace(/^The /, 'the ')} to finish the game`;
   }
 
   function gateLine(id) {
@@ -979,6 +989,9 @@ export function mount({ root, store, leave }) {
       if (!next && save.cycle < MAX_CYCLE) {
         for (const g of world.gates) if (g.to === NG_PLUS) g.setOpen(true, `Enemies ${45 * (save.cycle + 1)} levels stronger`);
         if (first) setTimeout(() => offerNewGamePlus(), 2600);
+      } else if (!next) {
+        for (const g of world.gates) if (g.to === FINALE) g.setOpen(false, finaleLine());
+        if (first) setTimeout(() => offerNewGamePlus(), 2600);
       }
     }
     persist();
@@ -992,6 +1005,7 @@ export function mount({ root, store, leave }) {
       offerAfterPanel = true;
       return;
     }
+    if (save.cycle >= MAX_CYCLE) return showFinale();
     if (!openPanel('ngplus')) return;
     const round = save.cycle + 1;
     mountNodes(
@@ -1003,6 +1017,23 @@ export function mount({ root, store, leave }) {
         h('p', null, `Start New Game+ ${round}: back to the forest, where every enemy is ${45 * round} levels stronger and drops stronger gear. You keep your level, gold, weapons and equipment.`),
         h('div', { class: 'ar-panel__buttons' }, h('button', { class: 'ar-btn ar-btn--primary', type: 'button', onclick: startNewGamePlus }, `Start New Game+ ${round}`), h('button', { class: 'ar-btn', type: 'button', onclick: closePanel }, 'Not yet')),
         h('p', { class: 'ar-panel__note' }, 'Later: through the golden portal behind the boss, or in the settings.'),
+      ),
+    );
+  }
+
+  /** The last boss of the last round is down: the game is finished. */
+  function showFinale() {
+    if (!openPanel('finale')) return;
+    sfx.victory();
+    mountNodes(
+      overlay,
+      h(
+        'div',
+        { class: 'ar-panel ar-panel--small', role: 'dialog', 'aria-label': 'You finished Arena' },
+        h('h2', { class: 'ar-panel__title' }, 'You finished Arena!'),
+        h('p', null, `New Game+ ${MAX_CYCLE} was the last round, and every boss in it is beaten. There is no portal further: this is the end of the road.`),
+        h('p', null, 'You can keep playing: the worlds, the daily dungeon, your gear and your weapons stay as they are.'),
+        h('div', { class: 'ar-panel__buttons' }, h('button', { class: 'ar-btn ar-btn--primary', type: 'button', onclick: closePanel }, 'Keep playing')),
       ),
     );
   }
@@ -1787,6 +1818,7 @@ export function mount({ root, store, leave }) {
       settings: { sound: settings.sound, map: settings.map, light: store.setting('light-arena', false) === true },
       fullscreen: { supported: Boolean(document.fullscreenEnabled), active: Boolean(document.fullscreenElement) },
       newGamePlus: save.bosses.volcano && save.cycle < MAX_CYCLE ? { round: save.cycle + 1 } : null,
+      finished: Boolean(save.bosses.volcano) && save.cycle >= MAX_CYCLE ? { round: MAX_CYCLE } : null,
       actions: {
         close: closePanel,
         newGamePlus: () => startNewGamePlus(),

@@ -8,9 +8,10 @@ import { panelHead } from './ui.js';
  * ctx: { message, settings: { sound, map, light }, fullscreen: { supported, active },
  * actions: { close, setSound(on), setMap(on), fullscreen(), exportSave(),
  * importSave(file), reset(), leave(), newGamePlus() },
- * newGamePlus: null or { round } when the last boss has been beaten this round }
+ * newGamePlus: null or { round } when the last boss has been beaten this round;
+ * finished: null or { round } when the last boss of the last round is beaten }
  */
-export function renderSettings(container, { message, settings, fullscreen, newGamePlus, actions }) {
+export function renderSettings(container, { message, settings, fullscreen, newGamePlus, finished, actions }) {
   // actions.editHero(): choose the hero's body, skin, hair, ... again.
   let resetArmed = false;
   const resetButton = h(
@@ -66,6 +67,13 @@ export function renderSettings(container, { message, settings, fullscreen, newGa
             h('h3', { class: 'ar-panel__sub' }, 'New Game+'),
             h('p', { class: 'ar-panel__note' }, `All five worlds again with enemies ${45 * newGamePlus.round} levels stronger and stronger gear. You keep your level, gold, weapons and equipment; bosses and chests come back.`),
             h('button', { class: 'ar-btn ar-btn--primary', type: 'button', onclick: actions.newGamePlus }, `Start New Game+ ${newGamePlus.round}`),
+          ),
+        finished &&
+          h(
+            'div',
+            { class: 'ar-settings__ngplus' },
+            h('h3', { class: 'ar-panel__sub' }, 'New Game+'),
+            h('p', { class: 'ar-panel__note' }, `New Game+ ${finished.round} was the last round, and you have beaten all of it: you finished the game.`),
           ),
         h('h3', { class: 'ar-panel__sub' }, 'Your hero'),
         h('p', { class: 'ar-panel__note' }, 'Body, skin, hair, eyes, beard, ears and glasses, as chosen at the start.'),

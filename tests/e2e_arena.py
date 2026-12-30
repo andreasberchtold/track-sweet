@@ -8,6 +8,7 @@ The test moves the hero around through a small hook on the game element
 (.ar-root.arena) instead of steering for minutes.
 """
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -586,6 +587,19 @@ def main():
             ng.get_by_role("button", name="Not yet").click()
             page.wait_for_timeout(600)
             expect(page.get_by_role("dialog", name="New Game+")).to_have_count(0)  # no asking again while standing in it
+
+            # 11e. New Game+ 9 is the last round: behind its last boss an arch that stays shut, and the settings say so.
+            dialog = load_file(page, {"game": "arena", "version": 5, "save": {"version": 5, "level": 300, "cycle": 9, "world": "volcano", "player": {"x": 0, "z": 0}, "weapons": {"spark": 0}, "equipped": "spark", "bosses": {"forest": 1, "desert": 1, "frozen": 1, "swamp": 1, "volcano": 1}}})
+            expect(dialog).to_contain_text("New Game+ 9 was the last round, and you have beaten all of it: you finished the game.")
+            expect(dialog.get_by_role("button", name=re.compile("Start New Game"))).to_have_count(0)
+            dialog.get_by_role("button", name="Close").click()
+            ready(page)
+            gates = page.evaluate(f"{GAME}.gates.map((g) => [g.to, g.open])")
+            assert ["finale", False] in gates and not any(g[0] == "ngplus" for g in gates), gates
+            arch = page.evaluate(f"{GAME}.gates.find((g) => g.to === 'finale')")
+            put(page, arch["x"] + 3, arch["z"] - 3)
+            page.wait_for_timeout(1500)
+            shot(page, "7e-last-round")
 
             # 12. A version 1 savegame still loads (from before worlds and gear).
             dialog = load_file(page, {"game": "arena", "version": 1, "save": {"version": 1, "level": 6, "gold": 40, "player": {"x": 15, "z": 3}, "weapons": {"spark": 2, "twin": 0}, "equipped": "twin"}})

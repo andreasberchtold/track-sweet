@@ -562,7 +562,10 @@ or in the settings; if another screen is open when the boss falls, such
 as a perk to choose, the question waits until it closes). Every enemy and boss is
 45 levels stronger per round, their gear is stronger ("NG+1", stats ×1.8,
 more each round), and bosses and chests come back. Level, gold, weapons
-and equipment are kept.
+and equipment are kept. New Game+ 9 is the last round: when its Magma Lord
+falls, "You finished Arena!" says so, the portal's place holds an arch that
+stays shut ("The last round: You finished the game"), and the settings say
+so instead of offering another round. Playing on is still possible.
 
 The hero keeps levelling through every round (up to level 500; the last
 round's Magma Lord is level 453). Up to level 50 enemies grow a little
