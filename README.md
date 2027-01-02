@@ -36,6 +36,7 @@ apps/
     town/                Pocket Town, a 3D city builder in real time
     arena/               3D action RPG: five worlds, gear, bosses
       worlds/              one file per world, loaded when you go there
+    warhorn/             Warhorn, an army on a road: recruit or fight
     lib/three/           three.js (3D engine, MIT licence), copied in
   _template/           starting point for a new app
 scripts/
@@ -734,6 +735,40 @@ the whole screen; it then gets `leave()` to go back). Bigger libraries (for exam
 copied into the game's folder as an ES module file, since there is no build
 step.
 
+**Warhorn** (an army on a road). Full screen. The army marches up the road
+and shoots by itself; you only move it left and right (drag anywhere, or
+the arrow keys or A and D). Everything worth having stands on one side and
+the horde comes down the other, so each encounter asks the same question:
+build the army, or stop what is coming?
+
+- Gates add the number they show. Arrows fill them up to their top (the bar;
+  gold is full, more arrows are wasted). Red ones cost soldiers until they
+  are shot above zero, violet ones multiply the army. Crates must be shot
+  open before you reach them: a better bow, soldiers, a war drum (+20%
+  shots), shields (each takes one hit) or a catapult (hits the nearest
+  crowd on either side). Running into a closed crate costs soldiers.
+- The horde: grunts, quick runners, shield bearers and brutes. They come down
+  their side and then go for the army, so dodging them does not work.
+- Every stage ends with a boss. It marks the strip it will hit in red first,
+  calls helpers, charges, and comes closer all the time, while recruiting
+  gates keep passing on the side it is not on. Four regions of ten stages,
+  the tenth with the big boss; after stage 40 they come round again, harder.
+- Coins buy six upgrades in camp. A lost battle keeps its coins; a stage won
+  before pays 40%. Stage 5 opens the endless march (the same toughness for
+  everyone's record, rising with every encounter).
+- The save is one entry in "plays" (`warhorn-save`), written after each
+  battle and each purchase. A battle under way is not saved: leaving it
+  counts as lost.
+
+How it is balanced: `battle.js` is the whole battle without graphics, so bots
+can play it (`autoplay`). Each encounter offers a little more to shoot than
+there is time for, measured against the army expected by then. At equal
+strength the bot that weighs both sides wins about two in three, and the
+ones that only build or only fight almost never; `tests/warhorn.test.mjs`
+checks that, and that the coins carry a player through the campaign. To
+change the difficulty: `toughness()` in `battle.js`, prices and
+`coinScale()` in `rules.js`.
+
 ## Jobs
 
 Collect job postings, judge them, and track the applications that follow.
@@ -798,6 +833,7 @@ python3 tests/e2e_games.py        games / Daily Word and Sudoku in Chrome, demo 
 python3 tests/e2e_bloom.py        Word Bloom in Chrome, demo mode, fixed date
 python3 tests/e2e_arena.py        Arena (3D) in Chrome, demo mode
 python3 tests/e2e_town.py         Pocket Town (3D) in Chrome, demo mode
+python3 tests/e2e_warhorn.py      Warhorn (3D) in Chrome, demo mode
 python3 tests/e2e_drive_flow.py   sign-in and Drive flow in Chrome
 ```
 

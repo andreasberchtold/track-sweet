@@ -49,6 +49,14 @@ const GAMES = [
     info: () => import('./arena/summary.js'),
     fullscreen: true,
   },
+  {
+    id: 'warhorn',
+    name: 'Warhorn',
+    blurb: 'March left and right up the road: grow your army at the gates, or stop the horde coming at you?',
+    load: () => import('./warhorn/game.js'),
+    info: () => import('./warhorn/summary.js'),
+    fullscreen: true,
+  },
 ];
 
 startApp({
